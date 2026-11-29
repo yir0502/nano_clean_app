@@ -120,16 +120,20 @@ h1, h2, p { margin: 0; }
 .pos-ob { display: grid; gap: 1px; min-width: 0; strong { font-size: 14px; line-height: 1.2; } small { font-size: 12px; font-weight: 600; color: var(--m); } }
 .pos-dir { padding: 8px 9px; align-content: space-between; }
 .pos-hit { width: 100%; padding: 0; border: 0; background: none; color: inherit; text-align: left; }
-.pos-stp { display: grid; grid-template-columns: auto auto minmax(56px, 1fr) auto auto; gap: 5px; }
-.pos-step { min-width: 40px; height: 44px; padding: 0 7px; font-size: 14px; font-weight: 800; }
-.pos-kg { width: 100%; min-width: 0; height: 44px; padding: 0 6px; font-size: 17px; font-weight: 800; text-align: center; }
-.pos-chip { height: 36px; padding: 0 13px; font-size: 13px; }
+.pos-stp { display: grid; grid-template-columns: auto minmax(72px, 1fr) auto; gap: 8px; }
+.pos-step { min-width: 72px; height: 46px; padding: 0 12px; font-size: 14px; font-weight: 800; &--add { border-color: var(--p); background: var(--p); color: #fff; } }
+.pos-kg { width: 100%; min-width: 0; height: 46px; padding: 0 8px; font-size: 19px; font-weight: 800; text-align: center; }
 .pos-add { width: 100%; min-height: 46px; height: auto; padding: 10px 12px; font-size: 14px; white-space: normal; }
 .pos-sec { padding: 10px; border-radius: 12px; border: 1.5px solid var(--p); background: #eff6ff; &--ok { border-color: #059669; background: #ecfdf5; } }
-.pos-row { min-height: 52px; padding: 8px 10px; border-radius: 10px; border: 1.5px solid var(--b2); background: #fff; &.active { border-color: var(--p); } &--sm { min-height: 0; padding: 7px 9px; border: 1px solid #a7f3d0; font-size: 13px; } }
-.pos-qty { width: 40px; height: 40px; padding: 0; font-size: 18px; font-weight: 800; &--add { border-color: var(--p); background: var(--p); color: #fff; } &--sm { width: 32px; height: 32px; font-size: 16px; } }
+.pos-row { min-height: 52px; padding: 8px 10px; border-radius: 10px; border: 1.5px solid var(--b2); background: #fff; &.active { border-color: var(--p); } }
+.pos-item { padding: 9px 10px; border-radius: 10px; border: 1px solid #a7f3d0; background: #fff; }
+.pos-item__top { align-items: flex-start; gap: 10px; }
+.pos-item__name { font-size: 13.5px; font-weight: 700; line-height: 1.25; color: #0f172a; min-width: 0; }
+.pos-item__act { padding-top: 6px; border-top: 1px solid #e2e8f0; }
+.pos-item__meta { font-size: 12px; font-weight: 600; color: var(--m); }
+.pos-qty { width: 40px; height: 40px; padding: 0; font-size: 18px; font-weight: 800; &--add { border-color: var(--p); background: var(--p); color: #fff; } &--sm { width: 34px; height: 34px; font-size: 16px; } }
 .pos-qv { min-width: 22px; text-align: center; font-size: 15px; font-weight: 800; }
-.pos-pr { font-size: 13px; font-weight: 800; color: #047857; white-space: nowrap; }
+.pos-pr { font-size: 13.5px; font-weight: 800; color: #047857; white-space: nowrap; &--tot { font-size: 15px; } }
 .pos-cfg { --iz: 15px; justify-self: start; padding: 3px 0; border: 0; background: none; color: var(--p); font-size: 12px; font-weight: 700; }
 .kg-inp { width: 90px; height: 36px; padding: 0 9px; border-radius: 9px; border: var(--bd); background: #fff; font-size: 13px; font-weight: 700; }
 .kg-x { font-weight: 700; color: var(--m); }

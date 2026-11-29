@@ -442,22 +442,16 @@
                             <button
                               type="button"
                               class="pos-b pos-step cc"
+                              [disabled]="kilosCatalogo() <= 1"
                               aria-label="Restar 1 kilogramo"
                               (click)="ajustarKilosCatalogo(-1)">
-                              −1
-                            </button>
-                            <button
-                              type="button"
-                              class="pos-b pos-step cc"
-                              aria-label="Restar medio kilogramo"
-                              (click)="ajustarKilosCatalogo(-0.5)">
-                              −0.5
+                              − 1 kg
                             </button>
                             <input
                               type="number"
-                              step="0.5"
-                              min="0"
-                              inputmode="decimal"
+                              step="1"
+                              min="1"
+                              inputmode="numeric"
                               class="pos-b pos-kg mono"
                               aria-label="Kilogramos del servicio"
                               [value]="kilosCatalogo() > 0 ? kilosCatalogo() : ''"
@@ -465,31 +459,11 @@
                               (keydown.enter)="$event.preventDefault(); agregarServicioKilo()" />
                             <button
                               type="button"
-                              class="pos-b pos-step cc"
-                              aria-label="Sumar medio kilogramo"
-                              (click)="ajustarKilosCatalogo(0.5)">
-                              +0.5
-                            </button>
-                            <button
-                              type="button"
-                              class="pos-b pos-step cc"
+                              class="pos-b pos-step pos-step--add cc"
                               aria-label="Sumar 1 kilogramo"
                               (click)="ajustarKilosCatalogo(1)">
-                              +1
+                              + 1 kg
                             </button>
-                          </div>
-
-                          <div class="fl fw g6" role="group" aria-label="Pesos rápidos">
-                            @for (kg of kilosRapidosPresets; track kg) {
-                              <button
-                                type="button"
-                                class="chip-btn pos-chip ifl"
-                                [class.active]="kilosCatalogo() === kg"
-                                [attr.aria-pressed]="kilosCatalogo() === kg"
-                                (click)="seleccionarKilosPreset(kg)">
-                                {{ kg }} kg
-                              </button>
-                            }
                           </div>
 
                           @if (cobroKiloActual().aplicoMinimo) {
@@ -508,7 +482,7 @@
                             (click)="agregarServicioKilo()">
                             <mat-icon aria-hidden="true">add_circle</mat-icon>
                             <span>
-                              + Agregar {{ formatServicioTitulo(srvKilo) }} ({{ kilosCatalogo() }} kg · {{ formatMxn(cobroKiloActual().subtotal) }})
+                              Agregar {{ formatServicioTitulo(srvKilo) }} ({{ kilosCatalogo() }} kg · {{ formatMxn(cobroKiloActual().subtotal) }})
                             </span>
                           </button>
                         </div>
@@ -580,7 +554,7 @@
                           @if (grupoSeleccionado(); as grpActivo) {
                             @if (grpActivo.tieneVariantes) {
                               <div class="pos-sec gr g6">
-                                <span class="field-lbl">Paso 2: Elige tamaño de {{ grpActivo.nombre }}</span>
+                                <span class="field-lbl">Paso 3: Elige tamaño de {{ grpActivo.nombre }}</span>
                                 @for (srv of grpActivo.servicios; track srv.id) {
                                   <div
                                     class="pos-row flb"
@@ -616,38 +590,51 @@
                       }
 
                       @if (itemsSeleccionados().length > 0) {
-                        <div class="pos-sec pos-sec--ok gr g6" aria-label="Servicios agregados">
+                        <div class="pos-sec pos-sec--ok gr" aria-label="Servicios agregados">
                           <div class="flb">
                             <span class="field-lbl">Servicios agregados</span>
-                            <strong class="pos-pr mono">{{ formatMxn(subtotalItemsSeleccionados()) }}</strong>
+                            <strong class="pos-pr pos-pr--tot mono">{{ formatMxn(subtotalItemsSeleccionados()) }}</strong>
                           </div>
                           @for (item of itemsSeleccionados(); track item.key) {
-                            <div class="pos-row pos-row--sm flb fw g6">
-                              <strong>{{ formatItemLabel(item) }}</strong>
-                              <div class="fl g6">
+                            <div class="pos-item gr g6">
+                              <div class="pos-item__top flb">
+                                <strong class="pos-item__name">{{ formatItemTitulo(item) }}</strong>
+                                <strong class="pos-pr mono">{{ formatMxn(item.subtotal) }}</strong>
+                              </div>
+                              <div class="pos-item__act flb">
                                 @if (item.tipoCobro !== 'kg') {
-                                  <button
-                                    type="button"
-                                    class="pos-b pos-qty pos-qty--sm cc"
-                                    [attr.aria-label]="'Quitar uno de ' + formatItemLabel(item)"
-                                    (click)="decrementarServicioUnidad(item.servicioId)">
-                                    −
-                                  </button>
-                                  <button
-                                    type="button"
-                                    class="pos-b pos-qty pos-qty--sm cc"
-                                    [attr.aria-label]="'Agregar uno de ' + formatItemLabel(item)"
-                                    (click)="incrementarItemSeleccionado(item.key)">
-                                    +
-                                  </button>
+                                  <div class="fl g6">
+                                    <button
+                                      type="button"
+                                      class="pos-b pos-qty pos-qty--sm cc"
+                                      [attr.aria-label]="'Quitar uno de ' + formatItemLabel(item)"
+                                      (click)="decrementarServicioUnidad(item.servicioId)">
+                                      −
+                                    </button>
+                                    <span class="pos-qv mono">{{ item.cantidad }}</span>
+                                    <button
+                                      type="button"
+                                      class="pos-b pos-qty pos-qty--add pos-qty--sm cc"
+                                      [attr.aria-label]="'Agregar uno de ' + formatItemLabel(item)"
+                                      (click)="incrementarItemSeleccionado(item.key)">
+                                      +
+                                    </button>
+                                  </div>
+                                } @else {
+                                  <span class="pos-item__meta mono">
+                                    {{ item.cantidad }} kg · {{ formatPrecioCorto(item.precioUnitario) }}/kg
+                                    @if (item.aplicoMinimo && item.minimoKg) {
+                                      · Mín. {{ item.minimoKg }} kg
+                                    }
+                                  </span>
                                 }
-                                <span class="pos-pr mono">{{ formatMxn(item.subtotal) }}</span>
                                 <button
                                   type="button"
                                   class="btn btn--del ifl"
                                   [attr.aria-label]="'Quitar ' + formatItemLabel(item)"
                                   (click)="quitarItemSeleccionado(item.key)">
-                                  Quitar
+                                  <mat-icon aria-hidden="true">delete_outline</mat-icon>
+                                  <span>Quitar</span>
                                 </button>
                               </div>
                             </div>

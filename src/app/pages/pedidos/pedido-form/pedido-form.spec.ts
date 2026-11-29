@@ -806,26 +806,30 @@ describe('PedidoFormComponent', () => {
 
       const addBtn = queryRequired<HTMLButtonElement>(host, 'button.pos-add');
       expect(addBtn.disabled).toBeFalse();
-      expect(addBtn.textContent).toContain('(2 kg · $66.00)');
+      expect(addBtn.textContent).toContain('Agregar Lavado normal (2 kg · $66.00)');
+      expect(addBtn.textContent).not.toContain('+ Agregar');
+      expect(host.querySelector('button[aria-label="Sumar medio kilogramo"]')).toBeNull();
+      expect(host.querySelector('[aria-label="Pesos rápidos"]')).toBeNull();
 
-      tap(findBtn(host, '[aria-label="Pesos rápidos"] .pos-chip', '4 kg'));
-      tap(queryRequired<HTMLButtonElement>(host, 'button[aria-label="Sumar medio kilogramo"]'));
-      expect(component.kilosCatalogo()).toBe(4.5);
+      tap(queryRequired<HTMLButtonElement>(host, 'button[aria-label="Sumar 1 kilogramo"]'));
+      tap(queryRequired<HTMLButtonElement>(host, 'button[aria-label="Sumar 1 kilogramo"]'));
+      tap(queryRequired<HTMLButtonElement>(host, 'button[aria-label="Sumar 1 kilogramo"]'));
+      expect(component.kilosCatalogo()).toBe(5);
       expect(component.cobroKiloActual()).toEqual({
-        kilosCapturados: 4.5, kilosFacturados: 4.5, aplicoMinimo: false, minimoKg: 3, subtotal: 99,
+        kilosCapturados: 5, kilosFacturados: 5, aplicoMinimo: false, minimoKg: 3, subtotal: 110,
       });
       expect(host.querySelector('#pf-pos-panel .banner--warn')).toBeNull();
-      expect(addBtn.textContent).toContain('(4.5 kg · $99.00)');
+      expect(addBtn.textContent).toContain('(5 kg · $110.00)');
 
       tap(addBtn);
       expect(component.itemsSeleccionados().length).toBe(1);
       expect(component.itemsSeleccionados()[0]).toEqual(jasmine.objectContaining({
-        servicioId: 'srv-kg-1', cantidad: 4.5, subtotal: 99, aplicoMinimo: false,
+        servicioId: 'srv-kg-1', cantidad: 5, subtotal: 110, aplicoMinimo: false,
       }));
-      expect(component.form.controls.descripcion.value).toBe('4.5 kg Lavado normal');
-      expect(component.form.controls.monto_total.value).toBe(99);
-      expect(component.form.controls.saldo_pendiente.value).toBe(99);
-      expect(host.querySelector('.pos-toggle .pos-pill--ok')?.textContent?.trim()).toBe('1 · $99.00');
+      expect(component.form.controls.descripcion.value).toBe('5 kg Lavado normal');
+      expect(component.form.controls.monto_total.value).toBe(110);
+      expect(component.form.controls.saldo_pendiente.value).toBe(110);
+      expect(host.querySelector('.pos-toggle .pos-pill--ok')?.textContent?.trim()).toBe('1 · $110.00');
 
       const kgInput = queryRequired<HTMLInputElement>(host, 'input[aria-label="Kilogramos del servicio"]');
       setInput(kgInput, '0');
@@ -834,8 +838,8 @@ describe('PedidoFormComponent', () => {
       setInput(kgInput, '2');
       tap(addBtn);
       expect(component.itemsSeleccionados().length).toBe(2);
-      expect(component.form.controls.descripcion.value).toBe('4.5 kg Lavado normal, 2 kg Lavado normal (mín. 3 kg)');
-      expect(component.form.controls.monto_total.value).toBe(165);
+      expect(component.form.controls.descripcion.value).toBe('5 kg Lavado normal, 2 kg Lavado normal (mín. 3 kg)');
+      expect(component.form.controls.monto_total.value).toBe(176);
     });
 
     it('opera paso a paso en cobijas y calzado con grupos, variantes y servicio directo sin variantes', async () => {
@@ -852,6 +856,9 @@ describe('PedidoFormComponent', () => {
       expect(component.grupoSeleccionado()?.nombre).toBe('Cobija gruesa');
 
       const variantesCobija = queryRequired<HTMLElement>(host, '.pos-sec:not(.pos-sec--ok)');
+      expect(variantesCobija.querySelector('.field-lbl')?.textContent?.trim()).toBe(
+        'Paso 3: Elige tamaño de Cobija gruesa'
+      );
       const varianteLabels = Array.from(variantesCobija.querySelectorAll('.pos-row strong'))
         .map((el) => el.textContent?.trim() ?? '');
       expect(varianteLabels).toEqual(['Individual', 'Matrimonial', 'King']);

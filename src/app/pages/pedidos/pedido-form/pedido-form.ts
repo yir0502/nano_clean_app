@@ -104,7 +104,6 @@ const MAX_IMAGE_DIM = 1280;
 const LOYALTY_CYCLE_SIZE = 4;
 const LOYALTY_WALLET_CAP = 50;
 const DEFAULT_KILOS_CATALOGO = 3;
-const KILOS_RAPIDOS_PRESETS: readonly number[] = [3, 4, 5, 6, 8];
 
 function round2(valor: number): number {
   return Math.round(valor * 100) / 100;
@@ -190,7 +189,6 @@ export class PedidoFormComponent implements OnInit, OnDestroy {
   ];
 
   readonly cicloSlots: readonly number[] = [0, 1, 2, 3];
-  readonly kilosRapidosPresets: readonly number[] = KILOS_RAPIDOS_PRESETS;
 
   loading = signal<boolean>(false);
   saving = signal<boolean>(false);
@@ -668,14 +666,8 @@ export class PedidoFormComponent implements OnInit, OnDestroy {
   }
 
   ajustarKilosCatalogo(delta: number): void {
-    const siguiente = Math.max(0.5, round2(this.kilosCatalogo() + delta));
+    const siguiente = Math.max(1, Math.round(this.kilosCatalogo() + delta));
     this.kilosCatalogo.set(siguiente);
-  }
-
-  seleccionarKilosPreset(kg: number): void {
-    if (Number.isFinite(kg) && kg > 0) {
-      this.kilosCatalogo.set(round2(kg));
-    }
   }
 
   onKilosCatalogoInput(event: Event): void {
@@ -689,7 +681,7 @@ export class PedidoFormComponent implements OnInit, OnDestroy {
       return;
     }
     const parsed = Number(raw);
-    this.kilosCatalogo.set(Number.isFinite(parsed) && parsed >= 0 ? round2(parsed) : 0);
+    this.kilosCatalogo.set(Number.isFinite(parsed) && parsed >= 0 ? Math.round(parsed) : 0);
   }
 
   agregarServicioKilo(): void {
@@ -844,6 +836,10 @@ export class PedidoFormComponent implements OnInit, OnDestroy {
 
   formatItemLabel(item: ServicioSeleccionadoItem): string {
     return formatServicioItemDescripcion(item);
+  }
+
+  formatItemTitulo(item: ServicioSeleccionadoItem): string {
+    return formatServicioNombreCompleto({ nombre: item.nombre, variante: item.variante });
   }
 
   formatServicioTitulo(servicio: ServicioCatalogo): string {
