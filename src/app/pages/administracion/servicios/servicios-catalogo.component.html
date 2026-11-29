@@ -1,0 +1,262 @@
+<div class="page-container svc-page">
+  <header class="page-header">
+    <div class="title-group">
+      <a
+        class="back-btn"
+        routerLink="/administracion"
+        aria-label="Volver a Administración"
+        title="Volver a Administración">
+        <mat-icon aria-hidden="true">arrow_back</mat-icon>
+      </a>
+      <h2>
+        <mat-icon aria-hidden="true">local_laundry_service</mat-icon>
+        <span>Catálogo de Servicios</span>
+      </h2>
+    </div>
+
+    <div class="header-actions">
+      <button
+        type="button"
+        class="btn-secondary"
+        [class.btn-secondary--hl]="!loading() && isCatalogoVacio()"
+        [disabled]="seeding() || loading()"
+        (click)="cargarCatalogoBase()">
+        <mat-icon aria-hidden="true">{{ seeding() ? 'hourglass_top' : 'playlist_add' }}</mat-icon>
+        <span>{{ seeding() ? 'Cargando...' : 'Catálogo base' }}</span>
+      </button>
+
+      <button
+        type="button"
+        class="btn-primary"
+        [disabled]="saving() || seeding()"
+        (click)="abrirNuevoServicio()">
+        <mat-icon aria-hidden="true">add</mat-icon>
+        <span>Nuevo servicio</span>
+      </button>
+    </div>
+  </header>
+
+  <section class="filter-box" aria-label="Filtros del catálogo de servicios">
+    <div class="cat-tabs" role="tablist" aria-label="Filtrar por categoría">
+      <button
+        *ngFor="let tab of categoriaTabs(); trackBy: trackByCategoriaTab"
+        type="button"
+        role="tab"
+        class="cat-tab"
+        [class.active]="categoriaFiltro() === tab.key"
+        [attr.aria-selected]="categoriaFiltro() === tab.key"
+        (click)="setCategoriaFiltro(tab.key)">
+        <mat-icon aria-hidden="true">{{ tab.icon }}</mat-icon>
+        <span>{{ tab.label }}</span>
+        <span class="tab-cnt">{{ tab.count }}</span>
+      </button>
+    </div>
+
+    <div class="filter-row">
+      <div class="search-box">
+        <mat-icon aria-hidden="true">search</mat-icon>
+        <input
+          type="search"
+          class="search-input"
+          [value]="searchQuery()"
+          (input)="onSearchInputEvent($event)"
+          placeholder="Buscar por nombre o tamaño..."
+          aria-label="Buscar servicios por nombre o variante"
+        />
+        <button
+          *ngIf="searchQuery()"
+          type="button"
+          class="search-clear"
+          (click)="limpiarBusqueda()"
+          aria-label="Limpiar búsqueda">
+          <mat-icon aria-hidden="true">close</mat-icon>
+        </button>
+      </div>
+
+      <label class="toggle-inactivos">
+        <input
+          type="checkbox"
+          [checked]="mostrarInactivos()"
+          (change)="onMostrarInactivosChange($event)"
+        />
+        <span class="sw-track" aria-hidden="true"></span>
+        <span>Mostrar inactivos</span>
+        <span class="inact-cnt" *ngIf="inactivosCount() > 0">{{ inactivosCount() }}</span>
+      </label>
+    </div>
+  </section>
+
+  <section
+    class="svc-grid"
+    *ngIf="loading()"
+    aria-busy="true"
+    aria-label="Cargando catálogo de servicios">
+    <div
+      class="sk-card"
+      *ngFor="let item of skeletonItems; trackBy: trackByIndex">
+    </div>
+  </section>
+
+  <section
+    class="state-card state-card--error"
+    *ngIf="!loading() && error() as errorMsg"
+    role="alert">
+    <span class="state-icon">
+      <mat-icon aria-hidden="true">cloud_off</mat-icon>
+    </span>
+    <h3>No se pudo cargar el catálogo</h3>
+    <p>{{ errorMsg }}</p>
+    <div class="state-actions">
+      <button type="button" class="btn-secondary" (click)="reload()">
+        <mat-icon aria-hidden="true">refresh</mat-icon>
+        <span>Reintentar</span>
+      </button>
+    </div>
+  </section>
+
+  <section
+    class="state-card"
+    *ngIf="!loading() && !error() && isCatalogoVacio()">
+    <span class="state-icon">
+      <mat-icon aria-hidden="true">local_laundry_service</mat-icon>
+    </span>
+    <h3>Tu catálogo de servicios está vacío</h3>
+    <p>
+      Crea tus servicios manualmente o carga el catálogo base sugerido con precios de referencia para comenzar.
+    </p>
+    <div class="state-actions">
+      <button
+        type="button"
+        class="btn-primary"
+        [disabled]="saving() || seeding()"
+        (click)="abrirNuevoServicio()">
+        <mat-icon aria-hidden="true">add</mat-icon>
+        <span>Nuevo servicio</span>
+      </button>
+      <button
+        type="button"
+        class="btn-secondary btn-secondary--hl"
+        [disabled]="seeding()"
+        (click)="cargarCatalogoBase()">
+        <mat-icon aria-hidden="true">playlist_add</mat-icon>
+        <span>Cargar catálogo base</span>
+      </button>
+    </div>
+  </section>
+
+  <section
+    class="state-card"
+    *ngIf="!loading() && !error() && !isCatalogoVacio() && servicioCards().length === 0">
+    <span class="state-icon">
+      <mat-icon aria-hidden="true">filter_alt_off</mat-icon>
+    </span>
+    <h3>Sin servicios con estos filtros</h3>
+    <p>
+      Ajusta la categoría, la búsqueda o activa "Mostrar inactivos" para ver otros servicios.
+    </p>
+    <div class="state-actions">
+      <button type="button" class="btn-secondary" (click)="limpiarFiltros()">
+        <mat-icon aria-hidden="true">filter_alt_off</mat-icon>
+        <span>Limpiar filtros</span>
+      </button>
+      <button
+        *ngIf="!mostrarInactivos() && inactivosCount() > 0"
+        type="button"
+        class="btn-secondary btn-secondary--hl"
+        (click)="toggleMostrarInactivos(true)">
+        <mat-icon aria-hidden="true">visibility</mat-icon>
+        <span>Ver inactivos ({{ inactivosCount() }})</span>
+      </button>
+    </div>
+  </section>
+
+  <section
+    class="svc-grid"
+    *ngIf="!loading() && !error() && servicioCards().length > 0"
+    aria-label="Listado de servicios del catálogo">
+    <article
+      *ngFor="let card of servicioCards(); trackBy: trackByServicioCard"
+      class="svc-card"
+      [class.svc-card--inactive]="!card.servicio.activo"
+      [ngClass]="card.categoriaMeta.accentClass">
+      <header class="svc-card__top">
+        <span class="cat-pill">
+          <mat-icon aria-hidden="true">{{ card.categoriaMeta.icon }}</mat-icon>
+          <span>{{ card.categoriaMeta.shortLabel }}</span>
+        </span>
+
+        <span
+          class="status-pill"
+          [class.status-pill--active]="card.servicio.activo"
+          [class.status-pill--inactive]="!card.servicio.activo">
+          <mat-icon aria-hidden="true">
+            {{ card.servicio.activo ? 'check_circle' : 'pause_circle' }}
+          </mat-icon>
+          <span>{{ card.servicio.activo ? 'Activo' : 'Inactivo' }}</span>
+        </span>
+      </header>
+
+      <div class="svc-card__body">
+        <div class="svc-lead">
+          <span class="svc-icon">
+            <mat-icon aria-hidden="true">{{ card.icono }}</mat-icon>
+          </span>
+
+          <div class="svc-info">
+            <h3 class="svc-name">{{ card.servicio.nombre }}</h3>
+            <div class="svc-badges" *ngIf="card.varianteTexto || card.minimoKgLabel">
+              <span class="var-pill" *ngIf="card.varianteTexto">
+                {{ card.varianteTexto }}
+              </span>
+              <span class="min-pill" *ngIf="card.minimoKgLabel as minLbl">
+                <mat-icon aria-hidden="true">scale</mat-icon>
+                <span>{{ minLbl }}</span>
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <div class="svc-price-col">
+          <span class="svc-price">{{ card.formattedPrecio }}</span>
+          <span class="svc-unit">{{ card.unitSuffix }}</span>
+        </div>
+      </div>
+
+      <footer class="svc-card__actions">
+        <button
+          type="button"
+          class="act-btn act-btn--toggle"
+          [class.is-activate]="!card.servicio.activo"
+          [disabled]="processingId() === card.servicio.id"
+          [attr.aria-label]="(card.servicio.activo ? 'Pausar ' : 'Activar ') + card.nombreCompleto"
+          (click)="toggleActivo(card.servicio)">
+          <mat-icon aria-hidden="true">
+            {{ card.servicio.activo ? 'pause_circle_outline' : 'play_circle_outline' }}
+          </mat-icon>
+          <span>{{ card.servicio.activo ? 'Pausar' : 'Activar' }}</span>
+        </button>
+
+        <button
+          type="button"
+          class="act-btn act-btn--edit"
+          [disabled]="processingId() === card.servicio.id"
+          [attr.aria-label]="'Editar ' + card.nombreCompleto"
+          (click)="abrirEditarServicio(card.servicio)">
+          <mat-icon aria-hidden="true">edit</mat-icon>
+          <span>Editar</span>
+        </button>
+
+        <button
+          type="button"
+          class="act-btn act-btn--del"
+          [disabled]="processingId() === card.servicio.id"
+          [attr.aria-label]="'Eliminar ' + card.nombreCompleto"
+          title="Eliminar servicio"
+          (click)="eliminarServicio(card.servicio)">
+          <mat-icon aria-hidden="true">delete_outline</mat-icon>
+          <span>Eliminar</span>
+        </button>
+      </footer>
+    </article>
+  </section>
+</div>

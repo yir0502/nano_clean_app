@@ -60,6 +60,11 @@ export const routes: Routes = [
     canMatch: [authGuard],
     loadComponent: () => import('./pages/administracion/categorias/categorias-listado.component').then(m => m.CategoriasListadoComponent)
   },
+  {
+    path: 'administracion/servicios',
+    canMatch: [authGuard],
+    loadComponent: () => import('./pages/administracion/servicios/servicios-catalogo.component').then(m => m.ServiciosCatalogoComponent)
+  },
 
   {
     path: 'clientes',

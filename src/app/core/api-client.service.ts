@@ -4,6 +4,7 @@ import { MatSnackBar } from '@angular/material/snack-bar';
 import { firstValueFrom } from 'rxjs';
 import {
   Categoria,
+  CategoriaServicio,
   Cliente,
   ClientStatsResponse,
   Movimiento,
@@ -15,9 +16,14 @@ import {
   PedidosPaginadosQueryParams,
   PedidosPaginadosResponse,
   PedidoUpdatePayload,
+  SeedServiciosResponse,
+  ServicioCatalogo,
+  ServicioCreatePayload,
+  ServicioUpdatePayload,
   Sucursal,
   SucursalRepartoConfig,
   SucursalRepartoPayload,
+  TipoCobroServicio,
 } from './models';
 import { AuthService } from './auth.service';
 import { ENV } from './env';
@@ -54,6 +60,7 @@ export class ApiClientService {
 
   private cacheCategorias = new Map<string, Categoria[]>();
   private cacheSucursales = new Map<string, Sucursal[]>();
+  private cacheServicios = new Map<string, ServicioCatalogo[]>();
 
   private toHttpParams(params?: Record<string, unknown>): HttpParams {
     let httpParams = new HttpParams();
@@ -85,7 +92,7 @@ export class ApiClientService {
   private async request<T>(
     method: 'GET' | 'POST' | 'PUT' | 'DELETE',
     path: string,
-    options?: { body?: unknown; params?: Record<string, unknown> }
+    options?: { body?: unknown; params?: Record<string, unknown>; silentError?: boolean }
   ): Promise<T> {
     const url = path.startsWith('/') ? `${this.base}${path}` : `${this.base}/${path}`;
 
@@ -103,17 +110,23 @@ export class ApiClientService {
       return await firstValueFrom(obs$);
     } catch (error: unknown) {
       const msg = this.extractErrorMessage(error);
-      this.snack.open(msg, 'Cerrar', {
-        duration: 4000,
-        horizontalPosition: 'right',
-        verticalPosition: 'bottom',
-      });
+      if (!options?.silentError) {
+        this.snack.open(msg, 'Cerrar', {
+          duration: 4000,
+          horizontalPosition: 'right',
+          verticalPosition: 'bottom',
+        });
+      }
       throw new Error(msg);
     }
   }
 
-  get<T>(path: string, params?: Record<string, unknown>): Promise<T> {
-    return this.request<T>('GET', path, { params });
+  get<T>(
+    path: string,
+    params?: Record<string, unknown>,
+    options?: { silentError?: boolean }
+  ): Promise<T> {
+    return this.request<T>('GET', path, { params, silentError: options?.silentError });
   }
 
   post<T>(path: string, body?: unknown): Promise<T> {
@@ -206,6 +219,87 @@ export class ApiClientService {
       `/sucursales/${encodeURIComponent(sucursalId)}/reparto`,
       payload
     );
+  }
+
+  async listServicios(
+    params?: {
+      activo?: number | boolean;
+      categoria?: CategoriaServicio;
+      tipo_cobro?: TipoCobroServicio;
+      q?: string;
+    },
+    options?: { silentError?: boolean; forceRefresh?: boolean }
+  ): Promise<ServicioCatalogo[]> {
+    const orgId = this.auth.orgId ?? '';
+    const query: Record<string, unknown> = { org_id: orgId };
+
+    if (params?.activo !== undefined) {
+      query['activo'] =
+        typeof params.activo === 'boolean' ? (params.activo ? '1' : '0') : String(params.activo);
+    }
+
+    if (params?.categoria) {
+      query['categoria'] = params.categoria;
+    }
+
+    if (params?.tipo_cobro) {
+      query['tipo_cobro'] = params.tipo_cobro;
+    }
+
+    const q = params?.q?.trim();
+    if (q) {
+      query['q'] = q;
+    }
+
+    const cacheKey = JSON.stringify({
+      orgId,
+      activo: query['activo'] ?? null,
+      categoria: query['categoria'] ?? null,
+      tipo_cobro: query['tipo_cobro'] ?? null,
+      q: query['q'] ?? null,
+    });
+
+    if (!options?.forceRefresh) {
+      const cached = this.cacheServicios.get(cacheKey);
+      if (cached) {
+        return cached;
+      }
+    }
+
+    const res = await this.get<ServicioCatalogo[]>('/servicios', query, {
+      silentError: options?.silentError,
+    });
+    this.cacheServicios.set(cacheKey, res);
+    return res;
+  }
+
+  async createServicio(payload: ServicioCreatePayload): Promise<ServicioCatalogo> {
+    const res = await this.post<ServicioCatalogo>('/servicios', payload);
+    this.cacheServicios.clear();
+    return res;
+  }
+
+  async updateServicio(id: string, payload: ServicioUpdatePayload): Promise<ServicioCatalogo> {
+    const res = await this.put<ServicioCatalogo>(`/servicios/${encodeURIComponent(id)}`, payload);
+    this.cacheServicios.clear();
+    return res;
+  }
+
+  async deleteServicio(id: string, opts?: { soft?: boolean }): Promise<{ ok: boolean }> {
+    const params: Record<string, unknown> | undefined = opts?.soft ? { soft: '1' } : undefined;
+    const res = await this.request<{ ok: boolean }>(
+      'DELETE',
+      `/servicios/${encodeURIComponent(id)}`,
+      { params }
+    );
+    this.cacheServicios.clear();
+    return res;
+  }
+
+  async seedServiciosBase(): Promise<SeedServiciosResponse> {
+    const res = await this.post<SeedServiciosResponse>('/servicios/seed', {});
+    this.cacheServicios.clear();
+    return res;
   }
 
   listClientes(params?: ClientesQueryParams): Promise<PaginatedResponse<Cliente>> {

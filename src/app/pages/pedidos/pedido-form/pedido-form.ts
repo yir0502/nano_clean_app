@@ -30,11 +30,13 @@ import { MatSnackBar, MatSnackBarModule } from '@angular/material/snack-bar';
 import { ApiClientService } from '../../../core/api-client.service';
 import {
   Categoria,
+  CategoriaServicio,
   Cliente,
   MetodoPago,
   Pedido,
   PedidoCreatePayload,
   PedidoUpdatePayload,
+  ServicioCatalogo,
   Sucursal,
 } from '../../../core/models';
 import { PedidoActionsService } from '../../../core/pedido-actions.service';
@@ -60,6 +62,20 @@ import {
   getPedidoStageMeta,
   parseLocalDateInput,
 } from '../pedidos.helpers';
+import {
+  CobroKiloResult,
+  SERVICIO_CATEGORIAS,
+  ServicioCategoriaMeta,
+  ServicioGrupo,
+  ServicioSeleccionadoItem,
+  agruparServiciosPorNombre,
+  buildResumenDescripcionItems,
+  calcularCobroPorKilo,
+  formatServicioItemDescripcion,
+  formatServicioNombreCompleto,
+  getTipoCobroUnitSuffix,
+  sincronizarDescripcionConItems,
+} from '../servicios-catalogo.helpers';
 
 export interface FotoPreview {
   file?: File;
@@ -78,11 +94,21 @@ export interface FechaPresetOption {
   label: string;
 }
 
+export interface CategoriaServicioTab extends ServicioCategoriaMeta {
+  count: number;
+}
+
 const STORAGE_TARIFA_KG = 'nc_tarifa_kg';
 const STORAGE_LAST_SUCURSAL = 'nc_last_sucursal_id';
 const MAX_IMAGE_DIM = 1280;
 const LOYALTY_CYCLE_SIZE = 4;
 const LOYALTY_WALLET_CAP = 50;
+const DEFAULT_KILOS_CATALOGO = 3;
+const KILOS_RAPIDOS_PRESETS: readonly number[] = [3, 4, 5, 6, 8];
+
+function round2(valor: number): number {
+  return Math.round(valor * 100) / 100;
+}
 
 function validateLocalDateControl(control: AbstractControl): ValidationErrors | null {
   const raw: unknown = control.value;
@@ -164,6 +190,7 @@ export class PedidoFormComponent implements OnInit, OnDestroy {
   ];
 
   readonly cicloSlots: readonly number[] = [0, 1, 2, 3];
+  readonly kilosRapidosPresets: readonly number[] = KILOS_RAPIDOS_PRESETS;
 
   loading = signal<boolean>(false);
   saving = signal<boolean>(false);
@@ -191,6 +218,15 @@ export class PedidoFormComponent implements OnInit, OnDestroy {
   tarifaKg = signal<number>(this.readStoredTarifaKg());
   posExpanded = signal<boolean>(false);
 
+  serviciosCatalogo = signal<ServicioCatalogo[]>([]);
+  categoriaActiva = signal<CategoriaServicio>('por_kilo');
+  grupoSeleccionadoKey = signal<string | null>(null);
+  servicioKiloSeleccionadoId = signal<string | null>(null);
+  kilosCatalogo = signal<number>(DEFAULT_KILOS_CATALOGO);
+  itemsSeleccionados = signal<ServicioSeleccionadoItem[]>([]);
+  private ultimoResumenCatalogo = '';
+  private kiloItemSeq = 0;
+
   estadoActual = signal<Pedido['estado']>('recibido');
   sucursalSeleccionada = signal<string>('');
   montoTotal = signal<number>(0);
@@ -217,8 +253,87 @@ export class PedidoFormComponent implements OnInit, OnDestroy {
   subtotalKilosPreview = computed(() => {
     const kg = this.kilosCaptura() ?? 0;
     const tarifa = this.tarifaKg();
-    return kg > 0 && tarifa > 0 ? Math.round(kg * tarifa * 100) / 100 : 0;
+    return kg > 0 && tarifa > 0 ? round2(kg * tarifa) : 0;
   });
+
+  hasCatalogoServicios = computed<boolean>(() => this.serviciosCatalogo().length > 0);
+  categoriasDisponibles = computed<CategoriaServicioTab[]>(() => {
+    const lista = this.serviciosCatalogo();
+    return SERVICIO_CATEGORIAS.map((meta) => ({
+      ...meta,
+      count: lista.filter((s) => s.categoria === meta.key).length,
+    })).filter((cat) => cat.count > 0);
+  });
+  serviciosDeCategoriaActiva = computed<ServicioCatalogo[]>(() => {
+    const cat = this.categoriaActiva();
+    return this.serviciosCatalogo()
+      .filter((s) => s.categoria === cat)
+      .sort((a, b) => {
+        const ordenA = Number.isFinite(a.orden) ? a.orden : 0;
+        const ordenB = Number.isFinite(b.orden) ? b.orden : 0;
+        if (ordenA !== ordenB) {
+          return ordenA - ordenB;
+        }
+        return (a.nombre ?? '').localeCompare(b.nombre ?? '', 'es', { sensitivity: 'base' });
+      });
+  });
+  gruposDeCategoriaActiva = computed<ServicioGrupo[]>(() =>
+    agruparServiciosPorNombre(this.serviciosDeCategoriaActiva())
+  );
+  grupoSeleccionado = computed<ServicioGrupo | null>(() => {
+    const grupos = this.gruposDeCategoriaActiva();
+    if (grupos.length === 0) {
+      return null;
+    }
+    const key = this.grupoSeleccionadoKey();
+    if (key) {
+      const found = grupos.find((g) => g.key === key);
+      if (found) {
+        return found;
+      }
+    }
+    return grupos.length === 1 && grupos[0].tieneVariantes ? grupos[0] : null;
+  });
+  serviciosPorKilo = computed<ServicioCatalogo[]>(() =>
+    this.serviciosCatalogo()
+      .filter((s) => s.categoria === 'por_kilo' && s.tipo_cobro === 'kg')
+      .sort((a, b) => {
+        const ordenA = Number.isFinite(a.orden) ? a.orden : 0;
+        const ordenB = Number.isFinite(b.orden) ? b.orden : 0;
+        if (ordenA !== ordenB) {
+          return ordenA - ordenB;
+        }
+        return (a.nombre ?? '').localeCompare(b.nombre ?? '', 'es', { sensitivity: 'base' });
+      })
+  );
+  servicioKiloSeleccionado = computed<ServicioCatalogo | null>(() => {
+    const lista = this.serviciosPorKilo();
+    if (lista.length === 0) {
+      return null;
+    }
+    const selectedId = this.servicioKiloSeleccionadoId();
+    return (selectedId ? lista.find((s) => s.id === selectedId) : null) ?? lista[0];
+  });
+  cobroKiloActual = computed<CobroKiloResult>(() => {
+    const servicio = this.servicioKiloSeleccionado();
+    if (!servicio) {
+      return calcularCobroPorKilo(0, 0, null);
+    }
+    return calcularCobroPorKilo(
+      this.kilosCatalogo(),
+      Number(servicio.precio) || 0,
+      servicio.minimo_kg
+    );
+  });
+  totalItemsSeleccionados = computed<number>(() =>
+    this.itemsSeleccionados().reduce(
+      (acc, item) => acc + (item.tipoCobro === 'kg' ? 1 : item.cantidad),
+      0
+    )
+  );
+  subtotalItemsSeleccionados = computed<number>(() =>
+    round2(this.itemsSeleccionados().reduce((acc, item) => acc + item.subtotal, 0))
+  );
 
   serviciosEnCiclo = computed(
     () => (this.selectedCliente()?.contador_servicios ?? 0) % LOYALTY_CYCLE_SIZE
@@ -380,7 +495,11 @@ export class PedidoFormComponent implements OnInit, OnDestroy {
   }
 
   async ngOnInit(): Promise<void> {
-    await Promise.all([this.loadSucursales(), this.loadCategoriasIngreso()]);
+    await Promise.all([
+      this.loadSucursales(),
+      this.loadCategoriasIngreso(),
+      this.loadServiciosCatalogo(),
+    ]);
 
     const id = this.route.snapshot.paramMap.get('id');
     if (id && id !== 'nuevo') {
@@ -523,6 +642,212 @@ export class PedidoFormComponent implements OnInit, OnDestroy {
 
   togglePosExpanded(): void {
     this.posExpanded.update((prev) => !prev);
+  }
+
+  irAConfigurarCatalogo(): void {
+    void this.router.navigateByUrl('/administracion/servicios');
+  }
+
+  seleccionarCategoria(categoria: CategoriaServicio): void {
+    this.categoriaActiva.set(categoria);
+    const grupos = this.gruposDeCategoriaActiva();
+    this.grupoSeleccionadoKey.set(
+      grupos.length === 1 && grupos[0].tieneVariantes ? grupos[0].key : null
+    );
+  }
+
+  seleccionarServicioKilo(servicio: ServicioCatalogo): void {
+    this.servicioKiloSeleccionadoId.set(servicio.id);
+    if (this.kilosCatalogo() <= 0) {
+      const minimo =
+        typeof servicio.minimo_kg === 'number' && servicio.minimo_kg > 0
+          ? servicio.minimo_kg
+          : DEFAULT_KILOS_CATALOGO;
+      this.kilosCatalogo.set(minimo);
+    }
+  }
+
+  ajustarKilosCatalogo(delta: number): void {
+    const siguiente = Math.max(0.5, round2(this.kilosCatalogo() + delta));
+    this.kilosCatalogo.set(siguiente);
+  }
+
+  seleccionarKilosPreset(kg: number): void {
+    if (Number.isFinite(kg) && kg > 0) {
+      this.kilosCatalogo.set(round2(kg));
+    }
+  }
+
+  onKilosCatalogoInput(event: Event): void {
+    const target = event.target;
+    if (!(target instanceof HTMLInputElement) || target.validity.badInput) {
+      return;
+    }
+    const raw = target.value.trim();
+    if (!raw) {
+      this.kilosCatalogo.set(0);
+      return;
+    }
+    const parsed = Number(raw);
+    this.kilosCatalogo.set(Number.isFinite(parsed) && parsed >= 0 ? round2(parsed) : 0);
+  }
+
+  agregarServicioKilo(): void {
+    const servicio = this.servicioKiloSeleccionado();
+    if (!servicio) {
+      return;
+    }
+    const cobro = this.cobroKiloActual();
+    if (cobro.kilosCapturados <= 0) {
+      return;
+    }
+
+    this.kiloItemSeq += 1;
+    const nuevoItem: ServicioSeleccionadoItem = {
+      key: `kg-${servicio.id}-${this.kiloItemSeq}`,
+      servicioId: servicio.id,
+      nombre: servicio.nombre,
+      variante: servicio.variante,
+      tipoCobro: 'kg',
+      precioUnitario: Number(servicio.precio) || 0,
+      minimoKg: cobro.minimoKg,
+      cantidad: cobro.kilosCapturados,
+      subtotal: cobro.subtotal,
+      aplicoMinimo: cobro.aplicoMinimo,
+    };
+
+    this.aplicarCambioItems([...this.itemsSeleccionados(), nuevoItem]);
+  }
+
+  seleccionarGrupo(grupo: ServicioGrupo): void {
+    if (!grupo.tieneVariantes && grupo.servicios.length === 1) {
+      this.incrementarServicioUnidad(grupo.servicios[0]);
+      return;
+    }
+    this.grupoSeleccionadoKey.set(grupo.key);
+  }
+
+  incrementarServicioUnidad(servicio: ServicioCatalogo): void {
+    const items = this.itemsSeleccionados();
+    const precio = Number(servicio.precio) || 0;
+    const existenteIdx = items.findIndex(
+      (item) => item.key === servicio.id && item.tipoCobro !== 'kg'
+    );
+
+    if (existenteIdx >= 0) {
+      const actual = items[existenteIdx];
+      const nuevaCantidad = actual.cantidad + 1;
+      const actualizado: ServicioSeleccionadoItem = {
+        ...actual,
+        cantidad: nuevaCantidad,
+        subtotal: round2(nuevaCantidad * actual.precioUnitario),
+      };
+      this.aplicarCambioItems(items.map((item, idx) => (idx === existenteIdx ? actualizado : item)));
+      return;
+    }
+
+    const nuevoItem: ServicioSeleccionadoItem = {
+      key: servicio.id,
+      servicioId: servicio.id,
+      nombre: servicio.nombre,
+      variante: servicio.variante,
+      tipoCobro: servicio.tipo_cobro,
+      precioUnitario: precio,
+      minimoKg: null,
+      cantidad: 1,
+      subtotal: round2(precio),
+      aplicoMinimo: false,
+    };
+    this.aplicarCambioItems([...items, nuevoItem]);
+  }
+
+  incrementarItemSeleccionado(key: string): void {
+    const items = this.itemsSeleccionados();
+    const idx = items.findIndex((item) => item.key === key && item.tipoCobro !== 'kg');
+    if (idx < 0) {
+      return;
+    }
+    const actual = items[idx];
+    const nuevaCantidad = actual.cantidad + 1;
+    const actualizado: ServicioSeleccionadoItem = {
+      ...actual,
+      cantidad: nuevaCantidad,
+      subtotal: round2(nuevaCantidad * actual.precioUnitario),
+    };
+    this.aplicarCambioItems(items.map((item, i) => (i === idx ? actualizado : item)));
+  }
+
+  decrementarServicioUnidad(servicioId: string): void {
+    const items = this.itemsSeleccionados();
+    const existenteIdx = items.findIndex(
+      (item) => item.servicioId === servicioId && item.tipoCobro !== 'kg'
+    );
+    if (existenteIdx < 0) {
+      return;
+    }
+
+    const actual = items[existenteIdx];
+    if (actual.cantidad <= 1) {
+      this.aplicarCambioItems(items.filter((_, idx) => idx !== existenteIdx));
+      return;
+    }
+
+    const nuevaCantidad = actual.cantidad - 1;
+    const actualizado: ServicioSeleccionadoItem = {
+      ...actual,
+      cantidad: nuevaCantidad,
+      subtotal: round2(nuevaCantidad * actual.precioUnitario),
+    };
+    this.aplicarCambioItems(items.map((item, idx) => (idx === existenteIdx ? actualizado : item)));
+  }
+
+  quitarItemSeleccionado(key: string): void {
+    const items = this.itemsSeleccionados();
+    if (!items.some((item) => item.key === key)) {
+      return;
+    }
+    this.aplicarCambioItems(items.filter((item) => item.key !== key));
+  }
+
+  getCantidadServicio(servicioId: string): number {
+    const found = this.itemsSeleccionados().find(
+      (item) => item.servicioId === servicioId && item.tipoCobro !== 'kg'
+    );
+    return found ? found.cantidad : 0;
+  }
+
+  getCantidadGrupo(grupo: ServicioGrupo): number {
+    let total = 0;
+    for (const srv of grupo.servicios) {
+      total += this.getCantidadServicio(srv.id);
+    }
+    return total;
+  }
+
+  formatPrecioCorto(valor: number): string {
+    const safe = Number.isFinite(valor) ? valor : 0;
+    const tieneDecimales = Math.abs(safe - Math.round(safe)) > 0.001;
+    return formatCurrencyMXN(safe, { decimals: tieneDecimales ? 2 : 0 });
+  }
+
+  formatGrupoPrecio(grupo: ServicioGrupo): string {
+    const sufijo = getTipoCobroUnitSuffix(grupo.tipoCobro);
+    if (grupo.minPrecio === grupo.maxPrecio) {
+      return `${this.formatPrecioCorto(grupo.minPrecio)}${sufijo}`;
+    }
+    return `${this.formatPrecioCorto(grupo.minPrecio)}–${this.formatPrecioCorto(grupo.maxPrecio)}`;
+  }
+
+  formatServicioUnidadPrecio(servicio: ServicioCatalogo): string {
+    return `${this.formatPrecioCorto(Number(servicio.precio) || 0)}${getTipoCobroUnitSuffix(servicio.tipo_cobro)}`;
+  }
+
+  formatItemLabel(item: ServicioSeleccionadoItem): string {
+    return formatServicioItemDescripcion(item);
+  }
+
+  formatServicioTitulo(servicio: ServicioCatalogo): string {
+    return formatServicioNombreCompleto(servicio);
   }
 
   setFechaOffset(dias: number): void {
@@ -712,6 +1037,17 @@ export class PedidoFormComponent implements OnInit, OnDestroy {
       }
     } catch {
       // El backend aplica categoria por defecto si falla la precarga
+    }
+  }
+
+  async loadServiciosCatalogo(): Promise<void> {
+    try {
+      const lista = await this.api.listServicios({ activo: 1 }, { silentError: true });
+      const activos = Array.isArray(lista) ? lista.filter((s) => s.activo !== false) : [];
+      this.serviciosCatalogo.set(activos);
+      this.inicializarSeleccionCatalogo(activos);
+    } catch {
+      this.serviciosCatalogo.set([]);
     }
   }
 
@@ -1056,6 +1392,72 @@ export class PedidoFormComponent implements OnInit, OnDestroy {
     this.estadoActual.set(v.estado || 'recibido');
     this.sucursalSeleccionada.set(v.sucursal_id || '');
     this.formInvalid.set(this.form.invalid);
+  }
+
+  private inicializarSeleccionCatalogo(servicios: readonly ServicioCatalogo[]): void {
+    if (servicios.length === 0) {
+      this.servicioKiloSeleccionadoId.set(null);
+      this.grupoSeleccionadoKey.set(null);
+      return;
+    }
+
+    const catActual = this.categoriaActiva();
+    if (!servicios.some((s) => s.categoria === catActual)) {
+      const primeraDisponible = SERVICIO_CATEGORIAS.find((meta) =>
+        servicios.some((s) => s.categoria === meta.key)
+      );
+      if (primeraDisponible) {
+        this.categoriaActiva.set(primeraDisponible.key);
+      }
+    }
+
+    const serviciosKilo = this.serviciosPorKilo();
+    if (serviciosKilo.length > 0) {
+      const primeroKilo = serviciosKilo[0];
+      this.servicioKiloSeleccionadoId.set(primeroKilo.id);
+      const minimo =
+        typeof primeroKilo.minimo_kg === 'number' && primeroKilo.minimo_kg > 0
+          ? primeroKilo.minimo_kg
+          : DEFAULT_KILOS_CATALOGO;
+      this.kilosCatalogo.set(minimo);
+    } else {
+      this.servicioKiloSeleccionadoId.set(null);
+    }
+
+    const grupos = this.gruposDeCategoriaActiva();
+    this.grupoSeleccionadoKey.set(
+      grupos.length === 1 && grupos[0].tieneVariantes ? grupos[0].key : null
+    );
+  }
+
+  private aplicarCambioItems(nuevosItems: ServicioSeleccionadoItem[]): void {
+    const anteriorSubtotal = round2(
+      this.itemsSeleccionados().reduce((acc, item) => acc + item.subtotal, 0)
+    );
+    const nuevoSubtotal = round2(nuevosItems.reduce((acc, item) => acc + item.subtotal, 0));
+    const deltaMonto = round2(nuevoSubtotal - anteriorSubtotal);
+
+    this.itemsSeleccionados.set(nuevosItems);
+
+    const nuevoResumen = buildResumenDescripcionItems(nuevosItems);
+    const descActual = this.form.controls.descripcion.value || '';
+    const nuevaDesc = sincronizarDescripcionConItems(
+      descActual,
+      this.ultimoResumenCatalogo,
+      nuevoResumen
+    );
+    this.ultimoResumenCatalogo = nuevoResumen;
+
+    if (deltaMonto !== 0) {
+      const montoActual = Number(this.form.controls.monto_total.value) || 0;
+      const nuevoMontoTotal = Math.max(0, round2(montoActual + deltaMonto));
+      this.form.patchValue({
+        descripcion: nuevaDesc,
+        monto_total: nuevoMontoTotal,
+      });
+    } else {
+      this.form.patchValue({ descripcion: nuevaDesc });
+    }
   }
 
   private reconcileLightboxAfterRemoval(removedIndex: number): void {

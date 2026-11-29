@@ -223,3 +223,43 @@ export interface SucursalRepartoPayload {
   capital_pct: number;
   socios: RepartoSocioConfig[];
 }
+
+export type CategoriaServicio = 'por_kilo' | 'cobijas' | 'calzado' | 'otros';
+export type TipoCobroServicio = 'kg' | 'pieza' | 'par';
+
+export interface ServicioCatalogo {
+  id: string;
+  org_id: string;
+  nombre: string;
+  variante: string | null;
+  categoria: CategoriaServicio;
+  tipo_cobro: TipoCobroServicio;
+  precio: number;
+  minimo_kg: number | null;
+  icono: string;
+  orden: number;
+  activo: boolean;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export interface ServicioCreatePayload {
+  nombre: string;
+  variante?: string | null;
+  categoria: CategoriaServicio;
+  tipo_cobro: TipoCobroServicio;
+  precio: number;
+  minimo_kg?: number | null;
+  icono?: string;
+  orden?: number;
+  activo?: boolean;
+}
+
+export type ServicioUpdatePayload = Partial<ServicioCreatePayload>;
+
+export interface SeedServiciosResponse {
+  inserted: number;
+  skipped: number;
+  servicios: ServicioCatalogo[];
+}
+

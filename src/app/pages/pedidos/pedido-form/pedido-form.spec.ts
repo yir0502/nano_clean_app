@@ -12,7 +12,16 @@ import { ActivatedRoute, Router, convertToParamMap } from '@angular/router';
 import { type Observable, Subject, of } from 'rxjs';
 
 import { ApiClientService } from '../../../core/api-client.service';
-import type { Categoria, Cliente, Pedido, PedidoCreatePayload, PedidoEvidencia, PedidoUpdatePayload, Sucursal } from '../../../core/models';
+import type {
+  Categoria,
+  Cliente,
+  Pedido,
+  PedidoCreatePayload,
+  PedidoEvidencia,
+  PedidoUpdatePayload,
+  ServicioCatalogo,
+  Sucursal,
+} from '../../../core/models';
 import { PedidoActionsService } from '../../../core/pedido-actions.service';
 import { TicketPrintService } from '../../../core/ticket-print.service';
 import { ConfirmDialogComponent } from '../../../shared/components/confirm-dialog/confirm-dialog.component';
@@ -29,7 +38,7 @@ const STORAGE_TARIFA_KG = 'nc_tarifa_kg';
 const TEST_IMG = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
 
 type ApiKeys =
-  | 'listSucursales' | 'listCategorias' | 'listClientes' | 'getCliente'
+  | 'listSucursales' | 'listCategorias' | 'listServicios' | 'listClientes' | 'getCliente'
   | 'createCliente' | 'updateCliente' | 'getPedido' | 'createPedido'
   | 'updatePedido' | 'listEvidencias' | 'uploadEvidencia' | 'deleteEvidencia';
 
@@ -45,6 +54,7 @@ interface SnackBarStub { open: jasmine.Spy<(message: string, action?: string, co
 interface TicketPrintStub { autoPrintEnabled: boolean; imprimirTicket: jasmine.Spy<(p: ImprimirTicketArg) => Promise<void>>; }
 interface SetupOptions {
   routeId?: string; sucursales?: Sucursal[]; categorias?: Categoria[];
+  servicios?: ServicioCatalogo[]; serviciosError?: Error;
   pedido?: Pedido; cliente?: Cliente; evidencias?: PedidoEvidencia[]; autoPrintEnabled?: boolean;
 }
 
@@ -60,6 +70,54 @@ const makeSucursales = (count: number): Sucursal[] => {
 const makeCategorias = (): Categoria[] => [
   { id: 'cat-1', org_id: 'org-1', nombre: 'Lavado por kilo', tipo: 'ingreso', activo: true },
   { id: 'cat-2', org_id: 'org-1', nombre: 'Servicios mostrador', tipo: 'ingreso', activo: true },
+];
+
+const makeServiciosCatalogo = (): ServicioCatalogo[] => [
+  {
+    id: 'srv-kg-1', org_id: 'org-1', nombre: 'Lavado normal', variante: null,
+    categoria: 'por_kilo', tipo_cobro: 'kg', precio: 22, minimo_kg: 3,
+    icono: 'local_laundry_service', orden: 1, activo: true,
+  },
+  {
+    id: 'srv-kg-2', org_id: 'org-1', nombre: 'Lavado express', variante: null,
+    categoria: 'por_kilo', tipo_cobro: 'kg', precio: 32, minimo_kg: 3,
+    icono: 'bolt', orden: 2, activo: true,
+  },
+  {
+    id: 'srv-cob-ind', org_id: 'org-1', nombre: 'Cobija gruesa', variante: 'Individual',
+    categoria: 'cobijas', tipo_cobro: 'pieza', precio: 80, minimo_kg: null,
+    icono: 'bed', orden: 1, activo: true,
+  },
+  {
+    id: 'srv-cob-mat', org_id: 'org-1', nombre: 'Cobija gruesa', variante: 'Matrimonial',
+    categoria: 'cobijas', tipo_cobro: 'pieza', precio: 100, minimo_kg: null,
+    icono: 'bed', orden: 2, activo: true,
+  },
+  {
+    id: 'srv-cob-king', org_id: 'org-1', nombre: 'Cobija gruesa', variante: 'King',
+    categoria: 'cobijas', tipo_cobro: 'pieza', precio: 130, minimo_kg: null,
+    icono: 'bed', orden: 3, activo: true,
+  },
+  {
+    id: 'srv-cob-alm', org_id: 'org-1', nombre: 'Almohada', variante: null,
+    categoria: 'cobijas', tipo_cobro: 'pieza', precio: 45, minimo_kg: null,
+    icono: 'bed', orden: 4, activo: true,
+  },
+  {
+    id: 'srv-cal-ad', org_id: 'org-1', nombre: 'Tenis', variante: 'Adulto',
+    categoria: 'calzado', tipo_cobro: 'par', precio: 90, minimo_kg: null,
+    icono: 'hiking', orden: 1, activo: true,
+  },
+  {
+    id: 'srv-cal-esp', org_id: 'org-1', nombre: 'Tenis', variante: 'Especial',
+    categoria: 'calzado', tipo_cobro: 'par', precio: 120, minimo_kg: null,
+    icono: 'hiking', orden: 2, activo: true,
+  },
+  {
+    id: 'srv-otr-inact', org_id: 'org-1', nombre: 'Planchado', variante: null,
+    categoria: 'otros', tipo_cobro: 'pieza', precio: 30, minimo_kg: null,
+    icono: 'iron', orden: 1, activo: false,
+  },
 ];
 
 const makeCliente = (overrides: Partial<Cliente> = {}): Cliente => ({
@@ -139,17 +197,22 @@ describe('PedidoFormComponent', () => {
 
     const sucursales = options.sucursales ?? makeSucursales(3);
     const categorias = options.categorias ?? makeCategorias();
+    const servicios = options.servicios ?? [];
+    const serviciosError = options.serviciosError;
     const basePedido = options.pedido ?? makePedido();
     const baseCliente = options.cliente ?? makeCliente();
     const baseEvidencias = options.evidencias ?? [];
 
     apiStub = jasmine.createSpyObj<Pick<ApiClientService, ApiKeys>>('ApiClientService', [
-      'listSucursales', 'listCategorias', 'listClientes', 'getCliente',
+      'listSucursales', 'listCategorias', 'listServicios', 'listClientes', 'getCliente',
       'createCliente', 'updateCliente', 'getPedido', 'createPedido',
       'updatePedido', 'listEvidencias', 'uploadEvidencia', 'deleteEvidencia',
     ]);
     apiStub.listSucursales.and.callFake(() => Promise.resolve(sucursales));
     apiStub.listCategorias.and.callFake(() => Promise.resolve(categorias));
+    apiStub.listServicios.and.callFake(() =>
+      serviciosError ? Promise.reject(serviciosError) : Promise.resolve(servicios)
+    );
     apiStub.listClientes.and.callFake(() => Promise.resolve({ data: [], count: 0 }));
     apiStub.getCliente.and.callFake(() => Promise.resolve(baseCliente));
     apiStub.getPedido.and.callFake(() => Promise.resolve(basePedido));
@@ -267,9 +330,11 @@ describe('PedidoFormComponent', () => {
 
   describe('Calculadora POS, anticipos, metodo y categoria colapsable', () => {
     it('captura rapida inicia colapsada, se despliega y persiste nc_tarifa_kg aplicando kilos y prendas', async () => {
-      await setupComponent();
+      await setupComponent({ servicios: [] });
       const host = getHost();
       const posToggle = queryRequired<HTMLButtonElement>(host, 'button.pos-toggle');
+      expect(apiStub.listServicios).toHaveBeenCalledOnceWith({ activo: 1 }, { silentError: true });
+      expect(component.hasCatalogoServicios()).toBeFalse();
       expect(component.posExpanded()).toBeFalse();
       expect(posToggle.getAttribute('aria-expanded')).toBe('false');
       expect(host.querySelector('#pf-pos-panel')).toBeNull();
@@ -297,6 +362,9 @@ describe('PedidoFormComponent', () => {
       expect(component.form.controls.monto_total.value).toBe(112.5);
       expect(component.form.controls.saldo_pendiente.value).toBe(112.5);
       expect(component.kilosCaptura()).toBeNull();
+
+      tap(findBtn(host, 'button.pos-cfg', 'Configurar catálogo en Administración'));
+      expect(routerStub.navigateByUrl).toHaveBeenCalledOnceWith('/administracion/servicios');
     });
 
     it('aplica presets de anticipo, selecciona metodo de pago y abre/elige categoria colapsable', async () => {
@@ -695,6 +763,252 @@ describe('PedidoFormComponent', () => {
       expect(dialogStub.open).not.toHaveBeenCalled();
       expect(revokeSpy).toHaveBeenCalledOnceWith('blob:http://localhost/local-1');
       expect(component.fotos().length).toBe(0);
+    });
+  });
+
+  describe('Catalogo de servicios en 1 toque', () => {
+    it('inicia colapsado, muestra categorias y calcula por_kilo con minimo_kg y cobro exacto', async () => {
+      await setupComponent({ servicios: makeServiciosCatalogo() });
+      const host = getHost();
+      const posToggle = queryRequired<HTMLButtonElement>(host, 'button.pos-toggle');
+
+      expect(apiStub.listServicios).toHaveBeenCalledOnceWith({ activo: 1 }, { silentError: true });
+      expect(component.hasCatalogoServicios()).toBeTrue();
+      expect(component.posExpanded()).toBeFalse();
+      expect(posToggle.getAttribute('aria-expanded')).toBe('false');
+      expect(host.querySelector('#pf-pos-panel')).toBeNull();
+
+      tap(posToggle);
+      expect(component.posExpanded()).toBeTrue();
+      expect(posToggle.getAttribute('aria-expanded')).toBe('true');
+
+      const catLabels = Array.from(host.querySelectorAll<HTMLButtonElement>('.pos-cats button.pos-cat'))
+        .map((btn) => btn.querySelector('span')?.textContent?.trim() ?? '');
+      expect(catLabels).toEqual(['Por kilo', 'Cobijas', 'Calzado']);
+
+      const lavadoExpressBtn = findBtn(host, '[aria-label="Tipo de lavado por kilo"] button.pos-opt', 'Lavado express');
+      const lavadoNormalBtn = findBtn(host, '[aria-label="Tipo de lavado por kilo"] button.pos-opt', 'Lavado normal');
+      tap(lavadoExpressBtn);
+      expect(component.servicioKiloSeleccionado()?.id).toBe('srv-kg-2');
+      tap(lavadoNormalBtn);
+      expect(component.servicioKiloSeleccionado()?.id).toBe('srv-kg-1');
+      expect(lavadoNormalBtn.textContent).toContain('$22/kg');
+      expect(lavadoNormalBtn.textContent).toContain('Mín. 3 kg');
+      expect(component.kilosCatalogo()).toBe(3);
+
+      tap(queryRequired<HTMLButtonElement>(host, 'button[aria-label="Restar 1 kilogramo"]'));
+      expect(component.kilosCatalogo()).toBe(2);
+      expect(component.cobroKiloActual()).toEqual({
+        kilosCapturados: 2, kilosFacturados: 3, aplicoMinimo: true, minimoKg: 3, subtotal: 66,
+      });
+      const avisoMin = queryRequired<HTMLElement>(host, '#pf-pos-panel .banner--warn');
+      expect(avisoMin.textContent).toContain('Se cobra mínimo de 3 kg ($66.00)');
+
+      const addBtn = queryRequired<HTMLButtonElement>(host, 'button.pos-add');
+      expect(addBtn.disabled).toBeFalse();
+      expect(addBtn.textContent).toContain('(2 kg · $66.00)');
+
+      tap(findBtn(host, '[aria-label="Pesos rápidos"] .pos-chip', '4 kg'));
+      tap(queryRequired<HTMLButtonElement>(host, 'button[aria-label="Sumar medio kilogramo"]'));
+      expect(component.kilosCatalogo()).toBe(4.5);
+      expect(component.cobroKiloActual()).toEqual({
+        kilosCapturados: 4.5, kilosFacturados: 4.5, aplicoMinimo: false, minimoKg: 3, subtotal: 99,
+      });
+      expect(host.querySelector('#pf-pos-panel .banner--warn')).toBeNull();
+      expect(addBtn.textContent).toContain('(4.5 kg · $99.00)');
+
+      tap(addBtn);
+      expect(component.itemsSeleccionados().length).toBe(1);
+      expect(component.itemsSeleccionados()[0]).toEqual(jasmine.objectContaining({
+        servicioId: 'srv-kg-1', cantidad: 4.5, subtotal: 99, aplicoMinimo: false,
+      }));
+      expect(component.form.controls.descripcion.value).toBe('4.5 kg Lavado normal');
+      expect(component.form.controls.monto_total.value).toBe(99);
+      expect(component.form.controls.saldo_pendiente.value).toBe(99);
+      expect(host.querySelector('.pos-toggle .pos-pill--ok')?.textContent?.trim()).toBe('1 · $99.00');
+
+      const kgInput = queryRequired<HTMLInputElement>(host, 'input[aria-label="Kilogramos del servicio"]');
+      setInput(kgInput, '0');
+      expect(addBtn.disabled).toBeTrue();
+
+      setInput(kgInput, '2');
+      tap(addBtn);
+      expect(component.itemsSeleccionados().length).toBe(2);
+      expect(component.form.controls.descripcion.value).toBe('4.5 kg Lavado normal, 2 kg Lavado normal (mín. 3 kg)');
+      expect(component.form.controls.monto_total.value).toBe(165);
+    });
+
+    it('opera paso a paso en cobijas y calzado con grupos, variantes y servicio directo sin variantes', async () => {
+      await setupComponent({ servicios: makeServiciosCatalogo() });
+      const host = getHost();
+      tap(queryRequired<HTMLButtonElement>(host, 'button.pos-toggle'));
+
+      tap(findBtn(host, '.pos-cats button.pos-cat', 'Cobijas'));
+      expect(component.categoriaActiva()).toBe('cobijas');
+      expect(component.grupoSeleccionado()).toBeNull();
+      expect(host.querySelector('.pos-sec:not(.pos-sec--ok)')).toBeNull();
+
+      tap(findBtn(host, '[aria-label="Seleccionar servicio"] button.pos-opt', 'Cobija gruesa'));
+      expect(component.grupoSeleccionado()?.nombre).toBe('Cobija gruesa');
+
+      const variantesCobija = queryRequired<HTMLElement>(host, '.pos-sec:not(.pos-sec--ok)');
+      const varianteLabels = Array.from(variantesCobija.querySelectorAll('.pos-row strong'))
+        .map((el) => el.textContent?.trim() ?? '');
+      expect(varianteLabels).toEqual(['Individual', 'Matrimonial', 'King']);
+
+      const minusMat = queryRequired<HTMLButtonElement>(
+        variantesCobija,
+        'button[aria-label="Quitar uno de Cobija gruesa (Matrimonial)"]'
+      );
+      const plusMat = queryRequired<HTMLButtonElement>(
+        variantesCobija,
+        'button[aria-label="Agregar uno de Cobija gruesa (Matrimonial)"]'
+      );
+      const plusKing = queryRequired<HTMLButtonElement>(
+        variantesCobija,
+        'button[aria-label="Agregar uno de Cobija gruesa (King)"]'
+      );
+      expect(minusMat.disabled).toBeTrue();
+
+      tap(plusMat);
+      tap(plusMat);
+      tap(plusKing);
+      expect(component.itemsSeleccionados().length).toBe(2);
+      expect(component.form.controls.descripcion.value).toBe('2x Cobija gruesa (Matrimonial), Cobija gruesa (King)');
+      expect(component.form.controls.monto_total.value).toBe(330);
+      expect(
+        findBtn(host, '[aria-label="Seleccionar servicio"] button.pos-opt', 'Cobija gruesa')
+          .querySelector('.pos-pill')?.textContent?.trim()
+      ).toBe('3');
+
+      const resumenSec = queryRequired<HTMLElement>(host, '[aria-label="Servicios agregados"]');
+      expect(resumenSec.textContent).toContain('$330.00');
+
+      tap(minusMat);
+      expect(component.form.controls.descripcion.value).toBe('Cobija gruesa (Matrimonial), Cobija gruesa (King)');
+      expect(component.form.controls.monto_total.value).toBe(230);
+
+      tap(queryRequired<HTMLButtonElement>(resumenSec, 'button[aria-label="Quitar Cobija gruesa (King)"]'));
+      expect(component.form.controls.descripcion.value).toBe('Cobija gruesa (Matrimonial)');
+      expect(component.form.controls.monto_total.value).toBe(100);
+
+      tap(findBtn(host, '.pos-dir button.pos-hit', 'Almohada'));
+      expect(component.getCantidadServicio('srv-cob-alm')).toBe(1);
+      expect(component.form.controls.descripcion.value).toBe('Cobija gruesa (Matrimonial), Almohada');
+      expect(component.form.controls.monto_total.value).toBe(145);
+
+      tap(queryRequired<HTMLButtonElement>(host, '.pos-dir button[aria-label="Quitar uno de Almohada"]'));
+      expect(component.getCantidadServicio('srv-cob-alm')).toBe(0);
+      expect(component.form.controls.descripcion.value).toBe('Cobija gruesa (Matrimonial)');
+      expect(component.form.controls.monto_total.value).toBe(100);
+
+      tap(findBtn(host, '.pos-cats button.pos-cat', 'Calzado'));
+      expect(component.categoriaActiva()).toBe('calzado');
+      expect(component.grupoSeleccionado()?.nombre).toBe('Tenis');
+
+      const variantesCalzado = queryRequired<HTMLElement>(host, '.pos-sec:not(.pos-sec--ok)');
+      const plusTenis = queryRequired<HTMLButtonElement>(
+        variantesCalzado,
+        'button[aria-label="Agregar uno de Tenis (Adulto)"]'
+      );
+      tap(plusTenis);
+      tap(plusTenis);
+      expect(component.form.controls.descripcion.value).toBe('Cobija gruesa (Matrimonial), 2 pares Tenis (Adulto)');
+      expect(component.form.controls.monto_total.value).toBe(280);
+
+      const resumenActual = queryRequired<HTMLElement>(host, '[aria-label="Servicios agregados"]');
+      tap(queryRequired<HTMLButtonElement>(resumenActual, 'button[aria-label="Quitar uno de 2 pares Tenis (Adulto)"]'));
+      expect(component.form.controls.descripcion.value).toBe('Cobija gruesa (Matrimonial), 1 par Tenis (Adulto)');
+      expect(component.form.controls.monto_total.value).toBe(190);
+
+      tap(queryRequired<HTMLButtonElement>(resumenActual, 'button[aria-label="Quitar 1 par Tenis (Adulto)"]'));
+      tap(queryRequired<HTMLButtonElement>(resumenActual, 'button[aria-label="Quitar Cobija gruesa (Matrimonial)"]'));
+      expect(component.itemsSeleccionados().length).toBe(0);
+      expect(component.form.controls.descripcion.value).toBe('');
+      expect(component.form.controls.monto_total.value).toBe(0);
+      expect(host.querySelector('[aria-label="Servicios agregados"]')).toBeNull();
+    });
+
+    it('coexiste con notas y montos manuales aplicando solo el delta en creacion y edicion con descuento', async () => {
+      await setupComponent({ servicios: makeServiciosCatalogo() });
+      const host = getHost();
+
+      component.form.patchValue({ descripcion: 'Urgente sin suavizante', monto_total: 50 });
+      fixture.detectChanges();
+
+      tap(queryRequired<HTMLButtonElement>(host, 'button.pos-toggle'));
+      tap(findBtn(host, '.pos-cats button.pos-cat', 'Cobijas'));
+      tap(findBtn(host, '.pos-dir button.pos-hit', 'Almohada'));
+      expect(component.form.controls.descripcion.value).toBe('Urgente sin suavizante, Almohada');
+      expect(component.form.controls.monto_total.value).toBe(95);
+      expect(component.form.controls.saldo_pendiente.value).toBe(95);
+
+      tap(findBtn(host, '[aria-label="Seleccionar servicio"] button.pos-opt', 'Cobija gruesa'));
+      const variantesSec = queryRequired<HTMLElement>(host, '.pos-sec:not(.pos-sec--ok)');
+      tap(queryRequired<HTMLButtonElement>(variantesSec, 'button[aria-label="Agregar uno de Cobija gruesa (Individual)"]'));
+      expect(component.form.controls.descripcion.value).toBe(
+        'Urgente sin suavizante, Almohada, Cobija gruesa (Individual)'
+      );
+      expect(component.form.controls.monto_total.value).toBe(175);
+
+      component.form.controls.descripcion.setValue(
+        `${component.form.controls.descripcion.value}, entregar en bolsa`
+      );
+      fixture.detectChanges();
+
+      const resumenSec = queryRequired<HTMLElement>(host, '[aria-label="Servicios agregados"]');
+      tap(queryRequired<HTMLButtonElement>(resumenSec, 'button[aria-label="Quitar Almohada"]'));
+      expect(component.form.controls.descripcion.value).toBe(
+        'Urgente sin suavizante, Cobija gruesa (Individual), entregar en bolsa'
+      );
+      expect(component.form.controls.monto_total.value).toBe(130);
+
+      tap(queryRequired<HTMLButtonElement>(resumenSec, 'button[aria-label="Quitar Cobija gruesa (Individual)"]'));
+      expect(component.form.controls.descripcion.value).toBe('Urgente sin suavizante, entregar en bolsa');
+      expect(component.form.controls.monto_total.value).toBe(50);
+
+      await setupComponent({
+        routeId: 'ped-42',
+        servicios: makeServiciosCatalogo(),
+        pedido: makePedido({
+          descripcion: 'Pedido base cliente',
+          monto_total: 200,
+          saldo_pendiente: 80,
+          descuento_aplicado: 20,
+        }),
+      });
+      const editHost = getHost();
+      tap(queryRequired<HTMLButtonElement>(editHost, 'button.pos-toggle'));
+      tap(findBtn(editHost, '.pos-cats button.pos-cat', 'Cobijas'));
+      tap(findBtn(editHost, '.pos-dir button.pos-hit', 'Almohada'));
+
+      expect(component.form.controls.descripcion.value).toBe('Pedido base cliente, Almohada');
+      expect(component.form.controls.monto_total.value).toBe(245);
+      expect(component.form.controls.saldo_pendiente.value).toBe(125);
+
+      tap(queryRequired<HTMLButtonElement>(editHost, '.pos-dir button[aria-label="Quitar uno de Almohada"]'));
+      expect(component.form.controls.descripcion.value).toBe('Pedido base cliente');
+      expect(component.form.controls.monto_total.value).toBe(200);
+      expect(component.form.controls.saldo_pendiente.value).toBe(80);
+    });
+
+    it('degrada silenciosamente a modo manual si listServicios falla sin abrir MatSnackBar', async () => {
+      await setupComponent({ serviciosError: new Error('Catalogo no disponible') });
+      const host = getHost();
+
+      expect(apiStub.listServicios).toHaveBeenCalledOnceWith({ activo: 1 }, { silentError: true });
+      expect(snackStub.open).not.toHaveBeenCalled();
+      expect(component.hasCatalogoServicios()).toBeFalse();
+      expect(component.serviciosCatalogo()).toEqual([]);
+
+      tap(queryRequired<HTMLButtonElement>(host, 'button.pos-toggle'));
+      expect(host.querySelector('.pos-cats')).toBeNull();
+      expect(host.querySelector('input[aria-label="Kilogramos"]')).not.toBeNull();
+      expect(host.querySelector('button.pos-cfg')).not.toBeNull();
+
+      tap(findBtn(host, '.chip-btn', 'Cobertor'));
+      expect(component.form.controls.descripcion.value).toBe('Cobertor');
+      expect(snackStub.open).not.toHaveBeenCalled();
     });
   });
 });
