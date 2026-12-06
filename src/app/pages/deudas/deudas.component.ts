@@ -22,6 +22,7 @@ import { ChartConfiguration } from 'chart.js';
 import { ApiClientService } from '../../core/api-client.service';
 import { Pedido, Categoria } from '../../core/models';
 import { LiquidarDialogComponent, LiquidarDialogResult } from './dialogs/liquidar-dialog.component';
+import { formatLocalIsoDate } from '../analisis/analisis.helpers';
 
 @Component({
   selector: 'app-deudas',
@@ -252,7 +253,7 @@ export class DeudasComponent implements OnInit, OnDestroy {
     // Formato corto para la nota: DD/MM
     const todayShort = fechaSeleccionada.toLocaleDateString('es-MX', { day: '2-digit', month: '2-digit' });
     // Formato ISO para la BD: YYYY-MM-DD
-    const fechaISO = fechaSeleccionada.toISOString().split('T')[0];
+    const fechaISO = formatLocalIsoDate(fechaSeleccionada);
     
     const detalleStr = p.descripcion ? `(${p.descripcion})` : `(Folio: ${p.folio})`;
     const esLiquidacion = result.accion === 'liquidar';
