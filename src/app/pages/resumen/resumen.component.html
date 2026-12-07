@@ -75,6 +75,7 @@
         <article
           *ngFor="let card of activeOrderCards(); trackBy: trackByOrderId"
           class="order-card"
+          [ngClass]="card.stage.cssClass"
           [routerLink]="['/pedidos', card.pedido.id]">
           <div class="order-card__top">
             <span class="branch-chip">
