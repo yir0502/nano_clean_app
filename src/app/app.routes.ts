@@ -73,6 +73,16 @@ export const routes: Routes = [
   },
 
   {
+    path: 'clientes/:id/historial',
+    data: { hideFab: true },
+    canMatch: [authGuard],
+    loadComponent: () =>
+      import('./pages/clientes/cliente-historial/cliente-historial.component').then(
+        (m) => m.ClienteHistorialComponent
+      )
+  },
+
+  {
     path: 'deudas',
     canMatch: [authGuard],
     loadComponent: () => import('./pages/deudas/deudas.component').then(m => m.DeudasComponent)

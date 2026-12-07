@@ -263,3 +263,65 @@ export interface SeedServiciosResponse {
   servicios: ServicioCatalogo[];
 }
 
+export interface ClienteHistorialMovimiento {
+  id: string;
+  pedido_id: string;
+  tipo: 'ingreso' | 'egreso';
+  monto: number;
+  fecha: string;
+  metodo_pago?: string | null;
+  nota?: string | null;
+  created_at?: string | null;
+  categoria_nombre: string;
+}
+
+export interface ClienteHistorialPedido {
+  id: string;
+  folio: string;
+  descripcion: string;
+  estado: Pedido['estado'];
+  monto_total: number;
+  saldo_pendiente: number;
+  descuento_aplicado: number;
+  promo_canjeada: boolean;
+  puntos_generados: boolean;
+  monedero_ganado: number;
+  monedero_ganado_exacto: boolean;
+  fecha_promo_canjeada: string | null;
+  fecha_promo_exacta: boolean;
+  tope_alcanzado: boolean;
+  fecha_entrega_estimada: string | null;
+  fecha_entregado: string | null;
+  created_at: string;
+  updated_at?: string | null;
+  sucursal_id?: string | null;
+  sucursal_nombre: string;
+  total_cobrado: number;
+  evidencias: PedidoEvidencia[];
+  movimientos: ClienteHistorialMovimiento[];
+}
+
+export interface ClienteHistorialResumen {
+  total_pedidos: number;
+  pedidos_activos: number;
+  pedidos_entregados: number;
+  pedidos_cancelados: number;
+  total_facturado: number;
+  total_cobrado: number;
+  saldo_pendiente_total: number;
+  total_descuentos_gastados: number;
+  canjes_realizados: number;
+  total_monedero_acumulado: number;
+  total_fotos: number;
+  monedero_actual: number;
+  monedero_max: number;
+  contador_servicios: number;
+  servicios_en_ciclo: number;
+}
+
+export interface ClienteHistorialResponse {
+  cliente: Cliente;
+  resumen: ClienteHistorialResumen;
+  pedidos: ClienteHistorialPedido[];
+}
+

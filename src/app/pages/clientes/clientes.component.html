@@ -117,7 +117,7 @@
                         </button>
                         <mat-menu #menu="matMenu">
                             <button mat-menu-item (click)="onViewOrders(c, $event)">
-                                <mat-icon>receipt</mat-icon> Ver Pedidos
+                                <mat-icon>history</mat-icon> Ver Historial y Fotos
                             </button>
                             <button mat-menu-item (click)="onDelete(c, $event)" class="warn-text">
                                 <mat-icon color="warn">delete</mat-icon> Eliminar
@@ -144,6 +144,10 @@
                 </div>
 
                 <div class="card-side-actions">
+                    <div class="side-btn btn-indigo" (click)="onViewOrders(c, $event)"
+                        matTooltip="Ver historial, fotos y monedero">
+                        <mat-icon>history</mat-icon>
+                    </div>
                     <div class="side-btn btn-green" (click)="sendPromo(c, $event)"
                         [class.disabled]="!c.permite_whatsapp || hasPromoThisMonth(c)" matTooltip="Enviar Promo M.">
                         <mat-icon>campaign</mat-icon>

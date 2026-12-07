@@ -339,6 +339,14 @@
         }
     }
 
+    &.btn-indigo {
+        background-color: #4f46e5;
+
+        &:hover:not(.disabled) {
+            background-color: #4338ca;
+        }
+    }
+
     &.btn-blue {
         background-color: #1e90ff;
 

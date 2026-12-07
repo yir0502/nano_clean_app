@@ -6,6 +6,7 @@ import {
   Categoria,
   CategoriaServicio,
   Cliente,
+  ClienteHistorialResponse,
   ClientStatsResponse,
   Movimiento,
   MovimientosQueryParams,
@@ -310,6 +311,11 @@ export class ApiClientService {
   getCliente(id: string): Promise<Cliente> {
     const p: Record<string, unknown> = { org_id: this.auth.orgId };
     return this.get<Cliente>(`/clientes/${id}`, p);
+  }
+
+  getClienteHistorial(id: string): Promise<ClienteHistorialResponse> {
+    const p: Record<string, unknown> = { org_id: this.auth.orgId };
+    return this.get<ClienteHistorialResponse>(`/clientes/${id}/historial`, p);
   }
 
   getClientStats(): Promise<ClientStatsResponse> {

@@ -1,0 +1,360 @@
+<div class="page-container expediente-page">
+  <header class="page-header expediente-header">
+    <div class="header-left">
+      <a mat-icon-button routerLink="/clientes" class="back-btn" aria-label="Volver a clientes">
+        <mat-icon>arrow_back</mat-icon>
+      </a>
+      <div class="title-block">
+        <h1>
+          <mat-icon>badge</mat-icon>
+          <span>{{ cliente()?.nombre || 'Expediente de Cliente' }}</span>
+        </h1>
+        <div class="client-meta" *ngIf="cliente() as cli">
+          <span class="meta-chip" *ngIf="cli.telefono">
+            <mat-icon>phone</mat-icon> {{ cli.telefono }}
+          </span>
+          <span class="meta-chip" [class.meta-chip--ok]="cli.apto_promociones" [class.meta-chip--muted]="!cli.apto_promociones">
+            <mat-icon>{{ cli.apto_promociones ? 'stars' : 'star_border' }}</mat-icon>
+            {{ cli.apto_promociones ? 'Lealtad Activa' : 'Sin Lealtad' }}
+          </span>
+          <span class="meta-chip" [class.meta-chip--ok]="cli.permite_whatsapp">
+            <mat-icon>chat</mat-icon> {{ cli.permite_whatsapp ? 'WA Activo' : 'Sin WA' }}
+          </span>
+          <span class="meta-chip meta-chip--addr" *ngIf="cli.direccion">
+            <mat-icon>location_on</mat-icon> {{ cli.direccion }}
+          </span>
+        </div>
+      </div>
+    </div>
+
+    <div class="header-actions" *ngIf="cliente()">
+      <button type="button" class="hdr-btn hdr-btn--wa" (click)="abrirWhatsapp()" [disabled]="!cliente()?.telefono">
+        <mat-icon>chat</mat-icon>
+        <span>WhatsApp</span>
+      </button>
+      <button type="button" class="hdr-btn" (click)="editarCliente()">
+        <mat-icon>edit</mat-icon>
+        <span>Editar</span>
+      </button>
+      <button type="button" class="hdr-btn hdr-btn--primary" (click)="crearNuevoPedido()">
+        <mat-icon>add</mat-icon>
+        <span>Nuevo Pedido</span>
+      </button>
+    </div>
+  </header>
+
+  <div *ngIf="loading()" class="state-card state-card--loading">
+    <mat-spinner diameter="36"></mat-spinner>
+    <p>Cargando historial de pedidos, fotos y monedero...</p>
+  </div>
+
+  <div *ngIf="!loading() && error()" class="state-card state-card--error">
+    <mat-icon>error_outline</mat-icon>
+    <p>{{ error() }}</p>
+    <button type="button" class="hdr-btn hdr-btn--primary" (click)="loadHistorial()">
+      <mat-icon>refresh</mat-icon> Reintentar
+    </button>
+  </div>
+
+  <ng-container *ngIf="!loading() && !error() && resumen() as res">
+    <!-- KPIs principales -->
+    <section class="kpis-grid" aria-label="Resumen del cliente">
+      <article class="kpi-card kpi-card--wallet">
+        <div class="kpi-top">
+          <span class="kpi-label">Monedero Actual</span>
+          <span class="kpi-icon"><mat-icon>account_balance_wallet</mat-icon></span>
+        </div>
+        <div class="kpi-val">${{ res.monedero_actual | number:'1.2-2' }} <small>/ ${{ res.monedero_max }}</small></div>
+        <div class="cycle-bar" matTooltip="Progreso en ciclo actual de 4 visitas">
+          <div class="cycle-fill" [style.width.%]="cicloPorcentaje()"></div>
+        </div>
+        <div class="kpi-sub">Ciclo {{ res.servicios_en_ciclo }}/4 · {{ res.contador_servicios }} servicios totales</div>
+      </article>
+
+      <article class="kpi-card kpi-card--loyalty">
+        <div class="kpi-top">
+          <span class="kpi-label">Movimientos Monedero</span>
+          <span class="kpi-icon"><mat-icon>redeem</mat-icon></span>
+        </div>
+        <div class="kpi-dual">
+          <span class="pos">+${{ res.total_monedero_acumulado | number:'1.2-2' }} <small>acum.</small></span>
+          <span class="neg">-${{ res.total_descuentos_gastados | number:'1.2-2' }} <small>gastado</small></span>
+        </div>
+        <div class="kpi-sub">{{ res.canjes_realizados }} canje{{ res.canjes_realizados === 1 ? '' : 's' }} aplicado{{ res.canjes_realizados === 1 ? '' : 's' }}</div>
+      </article>
+
+      <article class="kpi-card kpi-card--orders">
+        <div class="kpi-top">
+          <span class="kpi-label">Pedidos y Evidencias</span>
+          <span class="kpi-icon"><mat-icon>local_laundry_service</mat-icon></span>
+        </div>
+        <div class="kpi-val">{{ res.total_pedidos }} <small>pedidos</small></div>
+        <div class="kpi-sub">{{ res.pedidos_activos }} activos · {{ res.pedidos_entregados }} entregados · {{ res.total_fotos }} fotos</div>
+      </article>
+
+      <article class="kpi-card" [class.kpi-card--debt]="res.saldo_pendiente_total > 0" [class.kpi-card--paid]="res.saldo_pendiente_total <= 0">
+        <div class="kpi-top">
+          <span class="kpi-label">Facturación y Adeudo</span>
+          <span class="kpi-icon"><mat-icon>{{ res.saldo_pendiente_total > 0 ? 'request_quote' : 'verified' }}</mat-icon></span>
+        </div>
+        <div class="kpi-val">
+          {{ res.saldo_pendiente_total > 0 ? ('$' + (res.saldo_pendiente_total | number:'1.2-2')) : 'Al corriente' }}
+        </div>
+        <div class="kpi-sub">Facturado ${{ res.total_facturado | number:'1.2-2' }} · Cobrado ${{ res.total_cobrado | number:'1.2-2' }}</div>
+      </article>
+    </section>
+
+    <!-- Barra de búsqueda y filtros -->
+    <section class="filter-toolbar" *ngIf="pedidos().length > 0">
+      <div class="search-box">
+        <mat-icon>search</mat-icon>
+        <input
+          type="search"
+          class="search-input"
+          [ngModel]="q()"
+          (ngModelChange)="q.set($event)"
+          placeholder="Buscar por folio (LAV-...), prenda o sucursal...">
+        <button *ngIf="q()" type="button" class="search-clear-btn" (click)="q.set('')" aria-label="Limpiar búsqueda">
+          <mat-icon>close</mat-icon>
+        </button>
+      </div>
+
+      <div class="filter-chips">
+        <button type="button" class="flt-chip" [class.active]="filtro() === 'todos'" (click)="setFiltro('todos')">
+          Todos <span class="cnt">{{ conteos().todos }}</span>
+        </button>
+        <button type="button" class="flt-chip" [class.active]="filtro() === 'activos'" (click)="setFiltro('activos')">
+          Activos <span class="cnt">{{ conteos().activos }}</span>
+        </button>
+        <button type="button" class="flt-chip" [class.active]="filtro() === 'entregados'" (click)="setFiltro('entregados')">
+          Entregados <span class="cnt">{{ conteos().entregados }}</span>
+        </button>
+        <button type="button" class="flt-chip flt-chip--promo" [class.active]="filtro() === 'con_canje'" (click)="setFiltro('con_canje')">
+          <mat-icon>redeem</mat-icon> Con Canje <span class="cnt">{{ conteos().con_canje }}</span>
+        </button>
+        <button type="button" class="flt-chip flt-chip--warn" [class.active]="filtro() === 'con_adeudo'" (click)="setFiltro('con_adeudo')">
+          Con Adeudo <span class="cnt">{{ conteos().con_adeudo }}</span>
+        </button>
+        <button type="button" class="flt-chip" [class.active]="filtro() === 'con_fotos'" (click)="setFiltro('con_fotos')">
+          <mat-icon>photo_library</mat-icon> Con Fotos <span class="cnt">{{ conteos().con_fotos }}</span>
+        </button>
+      </div>
+    </section>
+
+    <!-- Lista de pedidos -->
+    <section class="orders-timeline" *ngIf="pedidosFiltrados().length > 0; else emptyState">
+      <article *ngFor="let p of pedidosFiltrados()" class="order-card" [class.is-cancelled]="p.estado === 'cancelado'">
+        <!-- Top bar -->
+        <div class="order-card__top">
+          <span class="order-folio">{{ p.folio }}</span>
+          <span class="branch-pill">
+            <mat-icon>store</mat-icon>
+            {{ p.sucursal_nombre }}
+          </span>
+          <span class="status-badge" [ngClass]="'stage--' + p.estado">
+            {{ estadoLabel(p.estado) }}
+          </span>
+          <a [routerLink]="['/pedidos', p.id]" class="open-order-btn" matTooltip="Abrir detalle del pedido">
+            <span>Abrir</span>
+            <mat-icon>open_in_new</mat-icon>
+          </a>
+        </div>
+
+        <div class="order-card__body">
+          <!-- Fechas -->
+          <div class="dates-grid">
+            <div class="date-item">
+              <mat-icon>event_note</mat-icon>
+              <div>
+                <span class="date-lbl">Recibido</span>
+                <span class="date-val">{{ fechaLocalDate(p.created_at) | date:'dd/MM/yyyy HH:mm' }}</span>
+              </div>
+            </div>
+            <div class="date-item" *ngIf="p.fecha_entrega_estimada">
+              <mat-icon>schedule</mat-icon>
+              <div>
+                <span class="date-lbl">Entrega estimada</span>
+                <span class="date-val">{{ fechaLocalDate(p.fecha_entrega_estimada) | date:'dd/MM/yyyy' }}</span>
+              </div>
+            </div>
+            <div class="date-item date-item--delivered" *ngIf="p.fecha_entregado">
+              <mat-icon>check_circle</mat-icon>
+              <div>
+                <span class="date-lbl">Entregado</span>
+                <span class="date-val">{{ fechaLocalDate(p.fecha_entregado) | date:'dd/MM/yyyy HH:mm' }}</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Descripción -->
+          <p class="order-desc" *ngIf="p.descripcion">{{ p.descripcion }}</p>
+
+          <!-- Trazabilidad de Monedero del Pedido -->
+          <div
+            class="loyalty-strip"
+            *ngIf="p.descuento_aplicado > 0 || p.monedero_ganado > 0 || p.tope_alcanzado">
+            <div class="loyalty-pill loyalty-pill--spent" *ngIf="p.descuento_aplicado > 0">
+              <mat-icon>redeem</mat-icon>
+              <span>
+                Gastó <strong>-${{ p.descuento_aplicado | number:'1.2-2' }}</strong> del monedero
+              </span>
+              <span class="loyalty-date" *ngIf="p.fecha_promo_canjeada">
+                el {{ fechaLocalDate(p.fecha_promo_canjeada) | date:(p.fecha_promo_exacta ? 'dd/MM/yyyy HH:mm' : 'dd/MM/yyyy') }}
+                <em *ngIf="!p.fecha_promo_exacta" matTooltip="Fecha tomada del pedido porque el canje ocurrió antes de registrar hora exacta de canje">
+                  (ref. pedido)
+                </em>
+              </span>
+            </div>
+
+            <div class="loyalty-pill loyalty-pill--earned" *ngIf="p.monedero_ganado > 0">
+              <mat-icon>savings</mat-icon>
+              <span>
+                Acumuló <strong>+${{ p.monedero_ganado | number:'1.2-2' }}</strong> en monedero
+              </span>
+              <span
+                class="est-badge"
+                *ngIf="!p.monedero_ganado_exacto"
+                matTooltip="Estimado reconstruido con la regla del ciclo de 4 visitas para pedidos anteriores a la trazabilidad exacta">
+                est.
+              </span>
+            </div>
+
+            <div class="loyalty-pill loyalty-pill--cap" *ngIf="p.tope_alcanzado">
+              <mat-icon>workspace_premium</mat-icon>
+              <span>Tope ${{ resumen()?.monedero_max || 50 }} alcanzado (+$0.00)</span>
+            </div>
+          </div>
+
+          <!-- Resumen financiero -->
+          <div class="finance-strip">
+            <div class="fin-cell">
+              <span class="fin-lbl">Total</span>
+              <span class="fin-val">${{ p.monto_total | number:'1.2-2' }}</span>
+            </div>
+            <div class="fin-cell fin-cell--disc" *ngIf="p.descuento_aplicado > 0">
+              <span class="fin-lbl">Descuento</span>
+              <span class="fin-val">-${{ p.descuento_aplicado | number:'1.2-2' }}</span>
+            </div>
+            <div class="fin-cell fin-cell--paid">
+              <span class="fin-lbl">Cobrado</span>
+              <span class="fin-val">${{ p.total_cobrado | number:'1.2-2' }}</span>
+            </div>
+            <div class="fin-cell" [class.fin-cell--due]="p.saldo_pendiente > 0.005" [class.fin-cell--ok]="p.saldo_pendiente <= 0.005">
+              <span class="fin-lbl">Saldo</span>
+              <span class="fin-val">
+                {{ p.saldo_pendiente > 0.005 ? ('Debe $' + (p.saldo_pendiente | number:'1.2-2')) : 'Pagado' }}
+              </span>
+            </div>
+          </div>
+
+          <!-- Cobros / Movimientos ligados -->
+          <div class="payments-section">
+            <div class="section-hdr">
+              <span class="section-title">
+                <mat-icon>payments</mat-icon>
+                Cobros registrados ({{ p.movimientos.length }})
+              </span>
+              <button
+                *ngIf="p.movimientos.length > 2"
+                type="button"
+                class="toggle-btn"
+                (click)="toggleCobros(p.id)">
+                {{ isCobrosExpanded(p.id) ? 'Ver menos' : 'Ver todos' }}
+              </button>
+            </div>
+
+            <div class="payments-list" *ngIf="p.movimientos.length > 0; else noPayments">
+              <div
+                *ngFor="let m of (isCobrosExpanded(p.id) ? p.movimientos : p.movimientos.slice(0, 2))"
+                class="payment-row"
+                [class.is-egreso]="m.tipo === 'egreso'">
+                <span class="pay-date">{{ fechaLocalDate(m.fecha) | date:'dd/MM/yyyy' }}</span>
+                <span class="pay-method">{{ metodoPagoLabel(m.metodo_pago) }}</span>
+                <span class="pay-note" *ngIf="m.nota" [title]="m.nota">{{ m.nota }}</span>
+                <span class="pay-amt">
+                  {{ m.tipo === 'egreso' ? '-' : '+' }}${{ m.monto | number:'1.2-2' }}
+                </span>
+              </div>
+            </div>
+            <ng-template #noPayments>
+              <p class="muted-empty">Sin cobros vinculados directamente a este pedido.</p>
+            </ng-template>
+          </div>
+
+          <!-- Evidencias fotográficas -->
+          <div class="photos-section" *ngIf="p.evidencias.length > 0">
+            <div class="section-hdr">
+              <span class="section-title">
+                <mat-icon>photo_library</mat-icon>
+                Fotos de evidencia ({{ p.evidencias.length }})
+              </span>
+            </div>
+            <div class="photos-strip">
+              <button
+                type="button"
+                class="photo-thumb"
+                *ngFor="let ev of p.evidencias; let i = index"
+                (click)="openPhoto(p.evidencias, i, p.folio)"
+                [attr.aria-label]="'Ver foto ' + (i + 1) + ' de ' + p.folio">
+                <img [src]="ev.url" [alt]="ev.nota || ('Evidencia ' + p.folio)" loading="lazy">
+                <span class="photo-tag" [class.is-result]="ev.tipo === 'resultado'">
+                  {{ ev.tipo === 'resultado' ? 'Resultado' : 'Ingreso' }}
+                </span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </article>
+    </section>
+
+    <ng-template #emptyState>
+      <div class="state-card">
+        <mat-icon>inbox</mat-icon>
+        <p *ngIf="pedidos().length === 0">Este cliente aún no tiene pedidos registrados.</p>
+        <p *ngIf="pedidos().length > 0">No hay pedidos que coincidan con el filtro actual.</p>
+        <button *ngIf="pedidos().length > 0" type="button" class="hdr-btn" (click)="setFiltro('todos'); q.set('')">
+          Limpiar filtros
+        </button>
+      </div>
+    </ng-template>
+  </ng-container>
+
+  <!-- Lightbox de fotos -->
+  <div class="lightbox-overlay" *ngIf="fotoActual() as foto" (click)="closePhoto()">
+    <div class="lightbox-content" (click)="$event.stopPropagation()">
+      <div class="lightbox-top">
+        <span class="lb-title">{{ lightboxFolio() }} · {{ foto.tipo === 'resultado' ? 'Resultado' : 'Ingreso' }} ({{ lightboxIndex() + 1 }}/{{ lightboxFotos().length }})</span>
+        <button type="button" class="lb-close" (click)="closePhoto()" aria-label="Cerrar visor">
+          <mat-icon>close</mat-icon>
+        </button>
+      </div>
+
+      <div class="lightbox-stage">
+        <button
+          *ngIf="lightboxFotos().length > 1"
+          type="button"
+          class="lb-nav lb-nav--prev"
+          (click)="prevPhoto($event)"
+          aria-label="Foto anterior">
+          <mat-icon>chevron_left</mat-icon>
+        </button>
+
+        <img [src]="foto.url" [alt]="foto.nota || 'Evidencia del pedido'">
+
+        <button
+          *ngIf="lightboxFotos().length > 1"
+          type="button"
+          class="lb-nav lb-nav--next"
+          (click)="nextPhoto($event)"
+          aria-label="Siguiente foto">
+          <mat-icon>chevron_right</mat-icon>
+        </button>
+      </div>
+
+      <div class="lightbox-caption" *ngIf="foto.nota || foto.created_at">
+        <span *ngIf="foto.nota">{{ foto.nota }}</span>
+        <small *ngIf="foto.created_at">{{ fechaLocalDate(foto.created_at) | date:'dd/MM/yyyy HH:mm' }}</small>
+      </div>
+    </div>
+  </div>
+</div>

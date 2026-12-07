@@ -403,7 +403,7 @@ export class ClientesComponent implements OnInit, AfterViewInit, OnDestroy {
 
   onViewOrders(cliente: Cliente, event: MouseEvent) {
     event.stopPropagation();
-    this.router.navigate(['/movimientos'], { queryParams: { q: cliente.nombre } });
+    this.router.navigate(['/clientes', cliente.id, 'historial']);
   }
 }
 
