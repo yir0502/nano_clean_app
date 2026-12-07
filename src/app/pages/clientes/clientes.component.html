@@ -106,7 +106,7 @@
                                         </span>
                                         <span *ngIf="c.contador_servicios !== undefined" style="color: #ff9800; display: flex; align-items: center; gap: 2px;" matTooltip="Visita actual en ciclo de 4">
                                             <mat-icon style="font-size: 14px; width: 14px; height: 14px;">repeat</mat-icon> 
-                                            {{ (c.contador_servicios % 4) }}/4
+                                            {{ getCicloActual(c) }}/4
                                         </span>
                                     </div>
                                 </div>

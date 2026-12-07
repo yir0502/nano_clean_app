@@ -603,7 +603,14 @@ describe('PedidoFormComponent', () => {
       component.selectCliente(makeCliente({ id: 'cli-top', monedero: 50, contador_servicios: 4 }));
       fixture.detectChanges();
       expect(component.proximaGanancia()).toBe(0);
+      expect(component.serviciosEnCiclo()).toBe(4);
+      expect(component.promoProgressPercent()).toBe(100);
       expect(host.querySelector('.loyalty-box')?.textContent).toContain('Tope alcanzado');
+
+      component.selectCliente(makeCliente({ id: 'cli-desync', monedero: 30, contador_servicios: 8 }));
+      fixture.detectChanges();
+      expect(component.serviciosEnCiclo()).toBe(3);
+      expect(component.promoProgressPercent()).toBe(75);
     });
   });
 

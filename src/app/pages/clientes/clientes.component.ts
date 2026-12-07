@@ -310,6 +310,17 @@ export class ClientesComponent implements OnInit, AfterViewInit, OnDestroy {
     return (diff / (1000 * 3600 * 24)) > 15;
   }
 
+  getCicloActual(c: Cliente): number {
+    const monedero = Math.max(0, Number(c.monedero) || 0);
+    const contador = Math.max(0, Number(c.contador_servicios) || 0);
+    if (monedero >= 50) return 4;
+    const mod = contador % 4;
+    if (mod === 0 && monedero > 0) {
+      return Math.min(3, Math.floor(monedero / 10));
+    }
+    return mod;
+  }
+
   // --- CRM Acciones ---
 
   openCampaignSettings() {

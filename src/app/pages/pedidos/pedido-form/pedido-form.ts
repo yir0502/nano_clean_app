@@ -333,9 +333,19 @@ export class PedidoFormComponent implements OnInit, OnDestroy {
     round2(this.itemsSeleccionados().reduce((acc, item) => acc + item.subtotal, 0))
   );
 
-  serviciosEnCiclo = computed(
-    () => (this.selectedCliente()?.contador_servicios ?? 0) % LOYALTY_CYCLE_SIZE
-  );
+  serviciosEnCiclo = computed(() => {
+    const cli = this.selectedCliente();
+    const monedero = Math.max(0, Number(cli?.monedero) || 0);
+    const contador = Math.max(0, Number(cli?.contador_servicios) || 0);
+    if (monedero >= LOYALTY_WALLET_CAP) {
+      return LOYALTY_CYCLE_SIZE;
+    }
+    const mod = contador % LOYALTY_CYCLE_SIZE;
+    if (mod === 0 && monedero > 0) {
+      return Math.min(LOYALTY_CYCLE_SIZE - 1, Math.floor(monedero / 10));
+    }
+    return mod;
+  });
   proximaGanancia = computed(() => {
     const monedero = this.selectedCliente()?.monedero ?? 0;
     if (monedero >= LOYALTY_WALLET_CAP) {
@@ -343,7 +353,7 @@ export class PedidoFormComponent implements OnInit, OnDestroy {
     }
     return this.serviciosEnCiclo() === 3 ? 20 : 10;
   });
-  promoProgressPercent = computed(() => (this.serviciosEnCiclo() / LOYALTY_CYCLE_SIZE) * 100);
+  promoProgressPercent = computed(() => Math.min(100, (this.serviciosEnCiclo() / LOYALTY_CYCLE_SIZE) * 100));
   loyaltyMessage = computed(() => {
     const monedero = this.selectedCliente()?.monedero ?? 0;
     if (monedero >= LOYALTY_WALLET_CAP) {
