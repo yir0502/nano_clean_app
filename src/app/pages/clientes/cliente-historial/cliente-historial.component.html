@@ -38,7 +38,7 @@
       </button>
       <button type="button" class="hdr-btn hdr-btn--primary" (click)="crearNuevoPedido()">
         <mat-icon>add</mat-icon>
-        <span>Nuevo Pedido</span>
+        <span>Pedido</span>
       </button>
     </div>
   </header>
@@ -173,7 +173,7 @@
             <div class="date-item" *ngIf="p.fecha_entrega_estimada">
               <mat-icon>schedule</mat-icon>
               <div>
-                <span class="date-lbl">Entrega estimada</span>
+                <span class="date-lbl">Est. entrega</span>
                 <span class="date-val">{{ fechaLocalDate(p.fecha_entrega_estimada) | date:'dd/MM/yyyy' }}</span>
               </div>
             </div>

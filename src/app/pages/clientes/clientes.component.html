@@ -1,170 +1,340 @@
-<div class="page-container">
-
-    <header class="page-header">
-        <div class="title-group">
-            <h1><mat-icon>people_alt</mat-icon> Clientes</h1>
-        </div>
-        <button mat-flat-button color="primary" (click)="openClienteDialog()">
-            <mat-icon>add</mat-icon> Nuevo Cliente
-        </button>
-    </header>
-
-    <div class="charts-section" *ngIf="statsData">
-        <mat-card class="chart-card">
-            <mat-card-title>Segmentación por Actividad</mat-card-title>
-            <div class="chart-container">
-                <canvas baseChart [data]="doughnutData" [options]="doughnutOptions" type="doughnut"></canvas>
-            </div>
-        </mat-card>
-        <mat-card class="chart-card">
-            <mat-card-title>Alcance WhatsApp</mat-card-title>
-            <div class="chart-container">
-                <canvas baseChart [data]="whatsappData" [options]="whatsappOptions" type="pie"></canvas>
-            </div>
-        </mat-card>
-        <mat-card class="chart-card">
-            <mat-card-title>Marketing: Última Promoción</mat-card-title>
-            <div class="chart-container">
-                <canvas baseChart [data]="barData" [options]="barOptions" type="bar"></canvas>
-            </div>
-        </mat-card>
-        <mat-card class="chart-card">
-            <mat-card-title>Frecuencia de Re-visita</mat-card-title>
-            <div class="chart-container">
-                <canvas baseChart [data]="frecuenciaData" [options]="frecuenciaOptions" type="bar"></canvas>
-            </div>
-        </mat-card>
+<div class="page-container clientes-page">
+  <header class="page-header">
+    <div class="title-group">
+      <h2>
+        <mat-icon aria-hidden="true">groups</mat-icon>
+        Clientes
+      </h2>
     </div>
 
-    <mat-card class="search-actions-card">
-        <mat-card-content class="search-content">
-            <mat-form-field appearance="outline" class="search-field">
-                <mat-label>Buscar cliente</mat-label>
-                <input matInput [ngModel]="q()" (ngModelChange)="onQInput($event)" placeholder="Nombre, teléfono...">
-                <mat-icon matPrefix>search</mat-icon>
-                <button *ngIf="q()" matSuffix mat-icon-button (click)="onQInput('')"><mat-icon>close</mat-icon></button>
-            </mat-form-field>
+    <div class="header-actions">
+      <button
+        type="button"
+        class="hdr-btn"
+        [class.active]="chartsOpen()"
+        [attr.aria-expanded]="chartsOpen()"
+        (click)="toggleCharts()">
+        <mat-icon aria-hidden="true">bar_chart</mat-icon>
+        <span>Métricas</span>
+        <mat-icon class="chev" aria-hidden="true">
+          {{ chartsOpen() ? 'expand_less' : 'expand_more' }}
+        </mat-icon>
+      </button>
 
-            <button mat-stroked-button color="primary" (click)="openCampaignSettings()">
-                <mat-icon>edit_note</mat-icon> Plantillas Mensajes
-            </button>
-        </mat-card-content>
-    </mat-card>
+      <button type="button" class="hdr-btn hdr-btn--primary" (click)="openClienteDialog()">
+        <mat-icon aria-hidden="true">add</mat-icon>
+        <span>Nuevo</span>
+      </button>
+    </div>
+  </header>
 
-    <!-- Guía de Colores y Contador -->
-    <div class="guide-conteo-container">
-        <div class="color-guide">
-            <div class="guide-item"><span class="dot" style="background: #4caf50"></span> Activo (0-15 días)</div>
-            <div class="guide-item"><span class="dot" style="background: #ffc107"></span> Riesgo (16-45 días)</div>
-            <div class="guide-item"><span class="dot" style="background: #f44336"></span> Perdido (+45 días)</div>
-        </div>
-        <span class="count-badge" *ngIf="items().length > 0">
-            {{ items().length }} de {{ totalCount() }}
+  <!-- KPIs clicables -->
+  <section class="kpis-grid" *ngIf="statsData" aria-label="Resumen de clientes">
+    <button
+      type="button"
+      class="kpi-card kpi-card--total"
+      [class.active]="currentFilter() === 'todos'"
+      (click)="setFilter('todos')">
+      <div class="kpi-top">
+        <span class="kpi-label">Total clientes</span>
+        <span class="kpi-icon"><mat-icon aria-hidden="true">groups</mat-icon></span>
+      </div>
+      <div class="kpi-val">{{ statsData.total }}</div>
+      <div class="kpi-sub">{{ statsData.con_whatsapp }} con WhatsApp</div>
+    </button>
+
+    <button
+      type="button"
+      class="kpi-card kpi-card--active"
+      [class.active]="currentFilter() === '0-15'"
+      (click)="setFilter('0-15')">
+      <div class="kpi-top">
+        <span class="kpi-label">Activos (0–15d)</span>
+        <span class="kpi-icon"><mat-icon aria-hidden="true">check_circle</mat-icon></span>
+      </div>
+      <div class="kpi-val">{{ statsData.segmentos.active_0_15 }}</div>
+      <div class="kpi-sub">Visitas recientes</div>
+    </button>
+
+    <button
+      type="button"
+      class="kpi-card kpi-card--risk"
+      [class.active]="currentFilter() === '16-45'"
+      (click)="setFilter('16-45')">
+      <div class="kpi-top">
+        <span class="kpi-label">En riesgo</span>
+        <span class="kpi-icon"><mat-icon aria-hidden="true">warning</mat-icon></span>
+      </div>
+      <div class="kpi-val">{{ statsData.segmentos.risk_16_45 }}</div>
+      <div class="kpi-sub">{{ statsData.segmentos.lost_45plus }} perdidos (+45d)</div>
+    </button>
+
+    <button
+      type="button"
+      class="kpi-card kpi-card--promo"
+      [class.active]="currentFilter() === 'falta_promo'"
+      (click)="setFilter('falta_promo')">
+      <div class="kpi-top">
+        <span class="kpi-label">Faltan promo</span>
+        <span class="kpi-icon"><mat-icon aria-hidden="true">campaign</mat-icon></span>
+      </div>
+      <div class="kpi-val">{{ statsData.faltan_promo }}</div>
+      <div class="kpi-sub">Pendientes este mes</div>
+    </button>
+  </section>
+
+  <!-- Panel colapsable de métricas -->
+  <section class="charts-grid" *ngIf="chartsOpen() && statsData" aria-label="Gráficas de clientes">
+    <article class="chart-panel">
+      <h3>Segmentación por actividad</h3>
+      <div class="chart-canvas-wrap">
+        <canvas baseChart [data]="doughnutData" [options]="doughnutOptions" type="doughnut"></canvas>
+      </div>
+    </article>
+
+    <article class="chart-panel">
+      <h3>Alcance WhatsApp</h3>
+      <div class="chart-canvas-wrap">
+        <canvas baseChart [data]="whatsappData" [options]="whatsappOptions" type="pie"></canvas>
+      </div>
+    </article>
+
+    <article class="chart-panel">
+      <h3>Marketing: Última promoción</h3>
+      <div class="chart-canvas-wrap">
+        <canvas baseChart [data]="barData" [options]="barOptions" type="bar"></canvas>
+      </div>
+    </article>
+
+    <article class="chart-panel">
+      <h3>Frecuencia de re-visita</h3>
+      <div class="chart-canvas-wrap">
+        <canvas baseChart [data]="frecuenciaData" [options]="frecuenciaOptions" type="bar"></canvas>
+      </div>
+    </article>
+  </section>
+
+  <!-- Barra de búsqueda y filtros -->
+  <section class="filter-toolbar" aria-label="Búsqueda y filtros">
+    <div class="search-row">
+      <div class="search-box">
+        <mat-icon class="search-icon" aria-hidden="true">search</mat-icon>
+        <input
+          type="search"
+          class="search-input"
+          [ngModel]="q()"
+          (ngModelChange)="onQInput($event)"
+          placeholder="Buscar por nombre o teléfono..."
+          aria-label="Buscar cliente" />
+        <button
+          *ngIf="q()"
+          type="button"
+          class="search-clear-btn"
+          (click)="onQInput('')"
+          aria-label="Limpiar búsqueda">
+          <mat-icon aria-hidden="true">close</mat-icon>
+        </button>
+      </div>
+
+      <button type="button" class="tool-btn" (click)="openCampaignSettings()" matTooltip="Configurar plantillas de WhatsApp">
+        <mat-icon aria-hidden="true">edit_note</mat-icon>
+        <span>Plantillas</span>
+      </button>
+    </div>
+
+    <div class="filter-chips" role="group" aria-label="Segmentos">
+      <button
+        type="button"
+        class="flt-chip"
+        [class.active]="currentFilter() === 'todos'"
+        (click)="setFilter('todos')">
+        Todos
+        <span class="chip-cnt" *ngIf="getFilterCount('todos') !== null">{{ getFilterCount('todos') }}</span>
+      </button>
+
+      <button
+        type="button"
+        class="flt-chip flt-chip--active"
+        [class.active]="currentFilter() === '0-15'"
+        (click)="setFilter('0-15')">
+        <i class="dot dot--green"></i>
+        Activos (0–15d)
+        <span class="chip-cnt" *ngIf="getFilterCount('0-15') !== null">{{ getFilterCount('0-15') }}</span>
+      </button>
+
+      <button
+        type="button"
+        class="flt-chip flt-chip--risk"
+        [class.active]="currentFilter() === '16-45'"
+        (click)="setFilter('16-45')">
+        <i class="dot dot--amber"></i>
+        En riesgo (16–45d)
+        <span class="chip-cnt" *ngIf="getFilterCount('16-45') !== null">{{ getFilterCount('16-45') }}</span>
+      </button>
+
+      <button
+        type="button"
+        class="flt-chip flt-chip--lost"
+        [class.active]="currentFilter() === '45plus'"
+        (click)="setFilter('45plus')">
+        <i class="dot dot--red"></i>
+        Perdidos (+45d)
+        <span class="chip-cnt" *ngIf="getFilterCount('45plus') !== null">{{ getFilterCount('45plus') }}</span>
+      </button>
+
+      <button
+        type="button"
+        class="flt-chip flt-chip--promo"
+        [class.active]="currentFilter() === 'falta_promo'"
+        (click)="setFilter('falta_promo')">
+        <mat-icon aria-hidden="true">campaign</mat-icon>
+        Faltan promo
+        <span class="chip-cnt" *ngIf="getFilterCount('falta_promo') !== null">{{ getFilterCount('falta_promo') }}</span>
+      </button>
+    </div>
+  </section>
+
+  <!-- Conteo discreto -->
+  <div class="list-meta" *ngIf="items().length > 0 || q() || currentFilter() !== 'todos'">
+    <span>Mostrando <strong>{{ items().length }}</strong> de <strong>{{ totalCount() }}</strong> clientes</span>
+    <button
+      *ngIf="q() || currentFilter() !== 'todos'"
+      type="button"
+      class="link-btn"
+      (click)="clearFilters()">
+      Limpiar filtros
+    </button>
+  </div>
+
+  <!-- Loader inicial -->
+  <div *ngIf="loading() && items().length === 0" class="state-card">
+    <mat-spinner diameter="34"></mat-spinner>
+    <p>Cargando clientes...</p>
+  </div>
+
+  <!-- Grid de clientes -->
+  <section class="clients-grid" *ngIf="items().length > 0">
+    <article
+      *ngFor="let c of items()"
+      class="client-card"
+      [ngClass]="'tone--' + getActivityStatus(c.ultima_visita).tone">
+
+      <div class="client-card__top">
+        <span class="act-pill" [ngClass]="'act-pill--' + getActivityStatus(c.ultima_visita).tone">
+          {{ getActivityStatus(c.ultima_visita).label }}
         </span>
-    </div>
 
-    <div class="modern-filter-tabs">
-        <button class="filter-pill pill-all" [class.active]="currentFilter() === 'todos'" (click)="setFilter('todos')">
-            <mat-icon>groups</mat-icon> Todos
+        <span class="wallet-pill" *ngIf="c.apto_promociones !== false; else noLealtadTpl" matTooltip="Saldo y progreso de lealtad">
+          <mat-icon aria-hidden="true">account_balance_wallet</mat-icon>
+          <strong>${{ c.monedero || 0 | number:'1.2-2' }}</strong>
+          <span class="cycle-txt">· {{ getCicloActual(c) }}/4</span>
+        </span>
+        <ng-template #noLealtadTpl>
+          <span class="wallet-pill wallet-pill--off">Sin lealtad</span>
+        </ng-template>
+
+        <div class="top-icons">
+          <button
+            type="button"
+            class="icon-btn"
+            (click)="openClienteDialog(c, $event)"
+            matTooltip="Editar cliente"
+            aria-label="Editar cliente">
+            <mat-icon aria-hidden="true">edit</mat-icon>
+          </button>
+          <button
+            type="button"
+            class="icon-btn icon-btn--del"
+            (click)="onDelete(c, $event)"
+            matTooltip="Eliminar cliente"
+            aria-label="Eliminar cliente">
+            <mat-icon aria-hidden="true">delete_outline</mat-icon>
+          </button>
+        </div>
+      </div>
+
+      <button type="button" class="client-card__body" (click)="onViewOrders(c, $event)">
+        <div class="client-head">
+          <h3 class="client-name">{{ c.nombre }}</h3>
+          <mat-icon class="go-ico" aria-hidden="true">chevron_right</mat-icon>
+        </div>
+
+        <div class="client-sub">
+          <span class="sub-item sub-item--phone">
+            <mat-icon aria-hidden="true">phone</mat-icon>
+            {{ c.telefono || 'Sin teléfono' }}
+          </span>
+          <span class="sub-item">
+            <mat-icon aria-hidden="true">schedule</mat-icon>
+            {{ getRelativeVisit(c.ultima_visita) }}
+          </span>
+        </div>
+
+        <div class="client-tags">
+          <span class="tag-pill" [class.tag-pill--ok]="c.permite_whatsapp" [class.tag-pill--muted]="!c.permite_whatsapp">
+            <mat-icon aria-hidden="true">chat</mat-icon>
+            {{ c.permite_whatsapp ? 'WA Activo' : 'Sin WA' }}
+          </span>
+          <span class="tag-pill tag-pill--freq" *ngIf="c.frecuencia_recordatorio > 0">
+            <mat-icon aria-hidden="true">update</mat-icon>
+            Cada {{ c.frecuencia_recordatorio }}d
+          </span>
+          <span class="tag-pill tag-pill--sent" *ngIf="hasPromoThisMonth(c)">
+            Promo enviada
+          </span>
+          <span class="tag-pill tag-pill--count" *ngIf="c.invitaciones_enviadas">
+            <mat-icon aria-hidden="true">mail</mat-icon>
+            {{ c.invitaciones_enviadas }} envíos
+          </span>
+        </div>
+      </button>
+
+      <div class="client-card__actions">
+        <button
+          type="button"
+          class="act-btn act-btn--hist"
+          (click)="onViewOrders(c, $event)"
+          matTooltip="Ver historial de pedidos, fotos y monedero">
+          <mat-icon aria-hidden="true">history</mat-icon>
+          <span>Historial</span>
         </button>
-        <button class="filter-pill" style="border-left-color: #4caf50;" [class.active]="currentFilter() === '0-15'" (click)="setFilter('0-15')">
-            <mat-icon>check_circle</mat-icon> 0 a 15 Días
+
+        <button
+          type="button"
+          class="act-btn act-btn--wa"
+          [disabled]="!c.permite_whatsapp || hasPromoThisMonth(c)"
+          (click)="sendPromo(c, $event)"
+          matTooltip="Enviar promoción mensual por WhatsApp">
+          <mat-icon aria-hidden="true">campaign</mat-icon>
+          <span>{{ hasPromoThisMonth(c) ? 'Enviada' : 'Promo' }}</span>
         </button>
-        <button class="filter-pill" style="border-left-color: #ffc107;" [class.active]="currentFilter() === '16-45'" (click)="setFilter('16-45')">
-            <mat-icon>warning</mat-icon> 16 a 45 Días
+
+        <button
+          type="button"
+          class="act-btn act-btn--rem"
+          [disabled]="!c.permite_whatsapp"
+          (click)="sendReminder(c, $event)"
+          matTooltip="Enviar recordatorio por WhatsApp">
+          <mat-icon aria-hidden="true">waving_hand</mat-icon>
+          <span>Recordar</span>
         </button>
-        <button class="filter-pill pill-inactivos" style="border-left-color: #f44336;" [class.active]="currentFilter() === '45plus'"
-            (click)="setFilter('45plus')">
-            <mat-icon>block</mat-icon> Más de 45 Días
-        </button>
-        <button class="filter-pill pill-promo" [class.active]="currentFilter() === 'falta_promo'"
-            (click)="setFilter('falta_promo')">
-            <mat-icon>campaign</mat-icon> Faltan Promo
-        </button>
-    </div>
+      </div>
+    </article>
+  </section>
 
-    <div class="cliente-grid" *ngIf="items().length > 0">
-        <mat-card *ngFor="let c of items()" class="cliente-card modern-card" (click)="openClienteDialog(c, $event)"
-            [style.border-left]="'4px solid ' + getStatusColor(c.ultima_visita)">
-            <div class="card-layout">
-                <div class="card-main">
-                    <div class="card-header">
-                        <div class="info">
-                            <div class="name-row-stack">
-                                <span class="name">{{ c.nombre }}</span>
-                                <div class="sub-info">
-                                    <span class="tag phone-tag">{{ c.telefono }}</span>
-                                    <span class="invitaciones-count" *ngIf="c.invitaciones_enviadas">
-                                        <mat-icon>mail</mat-icon> {{ c.invitaciones_enviadas }} enviadas
-                                    </span>
-                                    
-                                    <!-- MONEDERO INFO -->
-                                    <div class="monedero-mini-info" style="margin-top: 4px; display: flex; gap: 8px; font-size: 11px;">
-                                        <span *ngIf="c.monedero !== undefined" style="color: #4caf50; font-weight: bold; display: flex; align-items: center; gap: 2px;">
-                                            <mat-icon style="font-size: 14px; width: 14px; height: 14px;">account_balance_wallet</mat-icon> 
-                                            ${{ c.monedero || 0 | number:'1.2-2' }}
-                                        </span>
-                                        <span *ngIf="c.contador_servicios !== undefined" style="color: #ff9800; display: flex; align-items: center; gap: 2px;" matTooltip="Visita actual en ciclo de 4">
-                                            <mat-icon style="font-size: 14px; width: 14px; height: 14px;">repeat</mat-icon> 
-                                            {{ getCicloActual(c) }}/4
-                                        </span>
-                                    </div>
-                                </div>
-                            </div>
-                        </div>
-                        <button mat-icon-button [matMenuTriggerFor]="menu" (click)="$event.stopPropagation()">
-                            <mat-icon>more_vert</mat-icon>
-                        </button>
-                        <mat-menu #menu="matMenu">
-                            <button mat-menu-item (click)="onViewOrders(c, $event)">
-                                <mat-icon>history</mat-icon> Ver Historial y Fotos
-                            </button>
-                            <button mat-menu-item (click)="onDelete(c, $event)" class="warn-text">
-                                <mat-icon color="warn">delete</mat-icon> Eliminar
-                            </button>
-                        </mat-menu>
-                    </div>
+  <!-- Cargando más -->
+  <div *ngIf="loadingMore()" class="loading-more">
+    <mat-spinner diameter="26"></mat-spinner>
+  </div>
 
-                    <mat-card-content class="card-body">
-                        <div class="tag-group">
-                            <span class="tag" [class.active]="c.permite_whatsapp">
-                                <mat-icon>chat</mat-icon> {{ c.permite_whatsapp ? 'WA Activo' : 'Sin WA' }}
-                            </span>
-                            <span class="tag freq" *ngIf="c.frecuencia_recordatorio > 0">
-                                <mat-icon>update</mat-icon> {{ c.frecuencia_recordatorio }} días
-                            </span>
-                            <span class="tag modern-sent" *ngIf="hasPromoThisMonth(c)">
-                                Promo Enviada
-                            </span>
-                            <span class="tag modern-warn" *ngIf="isInactiveMoreThan15Days(c)">
-                                Inactivo +15D
-                            </span>
-                        </div>
-                    </mat-card-content>
-                </div>
+  <!-- Estado vacío -->
+  <div *ngIf="!loading() && items().length === 0" class="state-card">
+    <mat-icon aria-hidden="true">person_off</mat-icon>
+    <p>No se encontraron clientes con los filtros actuales.</p>
+    <button *ngIf="q() || currentFilter() !== 'todos'" type="button" class="hdr-btn" (click)="clearFilters()">
+      Ver todos los clientes
+    </button>
+  </div>
 
-                <div class="card-side-actions">
-                    <div class="side-btn btn-indigo" (click)="onViewOrders(c, $event)"
-                        matTooltip="Ver historial, fotos y monedero">
-                        <mat-icon>history</mat-icon>
-                    </div>
-                    <div class="side-btn btn-green" (click)="sendPromo(c, $event)"
-                        [class.disabled]="!c.permite_whatsapp || hasPromoThisMonth(c)" matTooltip="Enviar Promo M.">
-                        <mat-icon>campaign</mat-icon>
-                    </div>
-                    <div class="side-btn btn-blue" (click)="sendReminder(c, $event)"
-                        [class.disabled]="!c.permite_whatsapp" matTooltip="Recordatorio Abandono">
-                        <mat-icon>waving_hand</mat-icon>
-                    </div>
-                </div>
-            </div>
-        </mat-card>
-    </div>
-
-    <div class="infinite-observer" #infiniteAnchor></div>
-
-    <div *ngIf="!loading() && items().length === 0" class="empty-state">
-        <mat-icon>person_off</mat-icon>
-        <p>No se encontraron clientes.</p>
-    </div>
+  <div class="infinite-observer" #infiniteAnchor></div>
 </div>

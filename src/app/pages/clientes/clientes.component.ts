@@ -1,45 +1,56 @@
-import { Component, OnInit, inject, signal, ViewChild, ElementRef, AfterViewInit, OnDestroy } from '@angular/core';
+import {
+  Component,
+  OnInit,
+  inject,
+  signal,
+  ViewChild,
+  ElementRef,
+  AfterViewInit,
+  OnDestroy,
+} from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 
-// Material Modules
-import { MatCardModule } from '@angular/material/card';
-import { MatListModule } from '@angular/material/list';
 import { MatIconModule } from '@angular/material/icon';
 import { MatButtonModule } from '@angular/material/button';
-import { MatInputModule } from '@angular/material/input';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatDialogModule, MatDialog } from '@angular/material/dialog';
 import { MatSnackBar, MatSnackBarModule } from '@angular/material/snack-bar';
-import { MatFormFieldModule } from '@angular/material/form-field';
-import { MatSelectModule } from '@angular/material/select';
-import { MatTooltipModule } from '@angular/material/tooltip'; // Importante para tooltips
-import { MatMenuModule } from '@angular/material/menu';
+import { MatTooltipModule } from '@angular/material/tooltip';
 
-// Servicios y Componentes
 import { ApiClientService } from '../../core/api-client.service';
 import { Cliente } from '../../core/models';
 import { ClienteDialogComponent } from './dialogs/cliente-dialog.component';
 import { CampaignSettingsDialogComponent } from './dialogs/campaign-settings-dialog.component';
-import { ConfirmDialogComponent, ConfirmDialogData } from '../../shared/components/confirm-dialog/confirm-dialog.component';
+import {
+  ConfirmDialogComponent,
+  ConfirmDialogData,
+} from '../../shared/components/confirm-dialog/confirm-dialog.component';
 
-// Charts
 import { NgChartsModule } from 'ng2-charts';
 import type { ChartConfiguration, ChartData } from 'chart.js';
 import { Chart as ChartJS, registerables } from 'chart.js';
 ChartJS.register(...registerables);
 
+export type ClientesFiltro = 'todos' | '0-15' | '16-45' | '45plus' | 'falta_promo';
+
 @Component({
   selector: 'app-clientes',
   standalone: true,
   imports: [
-    CommonModule, FormsModule, MatCardModule, MatListModule, MatIconModule, MatButtonModule,
-    MatInputModule, MatProgressSpinnerModule, MatSnackBarModule, MatFormFieldModule, MatSelectModule, MatDialogModule, MatTooltipModule,
-    MatMenuModule, NgChartsModule
+    CommonModule,
+    FormsModule,
+    MatIconModule,
+    MatButtonModule,
+    MatProgressSpinnerModule,
+    MatSnackBarModule,
+    MatDialogModule,
+    MatTooltipModule,
+    NgChartsModule,
   ],
   templateUrl: './clientes.component.html',
-  styleUrl: './clientes.component.scss'
+  styleUrl: './clientes.component.scss',
 })
 export class ClientesComponent implements OnInit, AfterViewInit, OnDestroy {
   private api = inject(ApiClientService);
@@ -49,60 +60,75 @@ export class ClientesComponent implements OnInit, AfterViewInit, OnDestroy {
 
   @ViewChild('infiniteAnchor') infiniteAnchor!: ElementRef;
   private observer?: IntersectionObserver;
+  private searchTimeout: ReturnType<typeof setTimeout> | null = null;
 
   items = signal<Cliente[]>([]);
   loading = signal<boolean>(false);
   q = signal<string>('');
   totalCount = signal<number>(0);
-  
+
   page = 1;
   pageSize = 20;
   hasMore = signal<boolean>(true);
   loadingMore = signal<boolean>(false);
+  chartsOpen = signal<boolean>(false);
 
   // Stats
   statsData: any = null;
   doughnutData: ChartData<'doughnut'> = { labels: [], datasets: [] };
   doughnutOptions: ChartConfiguration<'doughnut'>['options'] = {
-    responsive: true, maintainAspectRatio: false,
-    plugins: { legend: { position: 'right' } }
+    responsive: true,
+    maintainAspectRatio: false,
+    plugins: { legend: { position: 'bottom' } },
   };
   barData: ChartData<'bar'> = { labels: [], datasets: [] };
   barOptions: ChartConfiguration<'bar'>['options'] = {
-    responsive: true, maintainAspectRatio: false,
-    plugins: { 
+    responsive: true,
+    maintainAspectRatio: false,
+    plugins: {
       legend: { display: false },
-      tooltip: { callbacks: { label: (ctx) => ` ${ctx.raw} clientes` } }
+      tooltip: { callbacks: { label: (ctx) => ` ${ctx.raw} clientes` } },
     },
     scales: { y: { beginAtZero: true, ticks: { precision: 0 } } },
-    datasets: { bar: { maxBarThickness: 32, borderRadius: 6 } }
+    datasets: { bar: { maxBarThickness: 32, borderRadius: 6 } },
   };
 
-  // Nuevas Gráficas
   whatsappData: ChartData<'pie'> = { labels: [], datasets: [] };
   whatsappOptions: ChartConfiguration<'pie'>['options'] = {
-    responsive: true, maintainAspectRatio: false,
-    plugins: { legend: { position: window.innerWidth < 600 ? 'bottom' : 'right' } }
+    responsive: true,
+    maintainAspectRatio: false,
+    plugins: { legend: { position: 'bottom' } },
   };
 
   frecuenciaData: ChartData<'bar'> = { labels: [], datasets: [] };
   frecuenciaOptions: ChartConfiguration<'bar'>['options'] = {
     indexAxis: 'y',
-    responsive: true, maintainAspectRatio: false,
+    responsive: true,
+    maintainAspectRatio: false,
     plugins: { legend: { display: false } },
     scales: { x: { beginAtZero: true, ticks: { precision: 0 } } },
-    datasets: { bar: { maxBarThickness: 24, borderRadius: 4 } }
+    datasets: { bar: { maxBarThickness: 24, borderRadius: 4 } },
   };
 
   // CRM
-  currentFilter = signal<'todos' | '0-15' | '16-45' | '45plus' | 'falta_promo'>('todos');
-  promoMessage = signal<string>(localStorage.getItem('nc_promo_msg') || '¡Hola [Nombre]! 🌟 Aprovecha nuestra promo este mes en Nano Clean. 🫧');
+  currentFilter = signal<ClientesFiltro>('todos');
+  promoMessage = signal<string>(
+    localStorage.getItem('nc_promo_msg') ||
+      '¡Hola [Nombre]! 🌟 Aprovecha nuestra promo este mes en Nano Clean. 🫧'
+  );
   promoLink = signal<string>(localStorage.getItem('nc_promo_link') || '');
-  reminderMessage = signal<string>(localStorage.getItem('nc_rem_msg') || '¡Hola [Nombre] 👋! Notamos que hace unos días no nos visitas. ¿Tienes prendas listas? ¡Te esperamos en Nano Clean! 💙');
+  reminderMessage = signal<string>(
+    localStorage.getItem('nc_rem_msg') ||
+      '¡Hola [Nombre] 👋! Notamos que hace unos días no nos visitas. ¿Tienes prendas listas? ¡Te esperamos en Nano Clean! 💙'
+  );
 
   ngOnInit(): void {
     this.loadStats();
     this.loadClientes(true);
+  }
+
+  toggleCharts(): void {
+    this.chartsOpen.update((v) => !v);
   }
 
   async loadStats() {
@@ -112,44 +138,55 @@ export class ClientesComponent implements OnInit, AfterViewInit, OnDestroy {
 
       this.doughnutData = {
         labels: ['0-15 Días (Activos)', '16-45 Días (En Riesgo)', '+45 Días (Perdidos)'],
-        datasets: [{
-          data: [stats.segmentos.active_0_15, stats.segmentos.risk_16_45, stats.segmentos.lost_45plus],
-          backgroundColor: ['#4caf50', '#ffc107', '#f44336'],
-          hoverOffset: 4
-        }]
+        datasets: [
+          {
+            data: [
+              stats.segmentos.active_0_15,
+              stats.segmentos.risk_16_45,
+              stats.segmentos.lost_45plus,
+            ],
+            backgroundColor: ['#10b981', '#f59e0b', '#ef4444'],
+            hoverOffset: 4,
+          },
+        ],
       };
 
       this.barData = {
         labels: ['Promo Vigente', 'Falta Promo'],
-        datasets: [{
-          data: [stats.total - stats.faltan_promo, stats.faltan_promo],
-          backgroundColor: ['#2196f3', '#9e9e9e'],
-          borderWidth: 0
-        }]
+        datasets: [
+          {
+            data: [stats.total - stats.faltan_promo, stats.faltan_promo],
+            backgroundColor: ['#196aff', '#94a3b8'],
+            borderWidth: 0,
+          },
+        ],
       };
 
       this.whatsappData = {
         labels: ['WA Activo', 'Sin WA'],
-        datasets: [{
-          data: [stats.con_whatsapp, stats.total - stats.con_whatsapp],
-          backgroundColor: ['#2ed573', '#dcdde1']
-        }]
+        datasets: [
+          {
+            data: [stats.con_whatsapp, stats.total - stats.con_whatsapp],
+            backgroundColor: ['#22c55e', '#cbd5e1'],
+          },
+        ],
       };
 
       this.frecuenciaData = {
         labels: ['Cada 7 días', 'Cada 15 días', 'Cada 30 días', 'Otros'],
-        datasets: [{
-          label: 'Clientes',
-          data: [stats.frecuencias['7'], stats.frecuencias['15'], stats.frecuencias['30'], stats.frecuencias['otros']],
-          backgroundColor: '#3f51b5'
-        }]
+        datasets: [
+          {
+            label: 'Clientes',
+            data: [
+              stats.frecuencias['7'],
+              stats.frecuencias['15'],
+              stats.frecuencias['30'],
+              stats.frecuencias['otros'],
+            ],
+            backgroundColor: '#4f46e5',
+          },
+        ],
       };
-
-      // Ajuste de leyenda dinámico
-      const isMobile = window.innerWidth < 600;
-      if (this.doughnutOptions?.plugins?.legend) this.doughnutOptions.plugins.legend.position = isMobile ? 'bottom' : 'right';
-      if (this.whatsappOptions?.plugins?.legend) this.whatsappOptions.plugins.legend.position = isMobile ? 'bottom' : 'right';
-
     } catch (e) {
       console.error('Error cargando stats', e);
     }
@@ -161,96 +198,143 @@ export class ClientesComponent implements OnInit, AfterViewInit, OnDestroy {
 
   ngOnDestroy(): void {
     this.observer?.disconnect();
+    if (this.searchTimeout) {
+      clearTimeout(this.searchTimeout);
+      this.searchTimeout = null;
+    }
   }
 
   private setupInfiniteScroll() {
-    this.observer = new IntersectionObserver(([entry]) => {
-      if (entry.isIntersecting && this.hasMore() && !this.loading() && !this.loadingMore()) {
-        this.loadClientes();
-      }
-    }, { threshold: 0.1 });
+    this.observer = new IntersectionObserver(
+      ([entry]) => {
+        if (entry.isIntersecting && this.hasMore() && !this.loading() && !this.loadingMore()) {
+          this.loadClientes();
+        }
+      },
+      { threshold: 0.1 }
+    );
 
     if (this.infiniteAnchor) {
       this.observer.observe(this.infiniteAnchor.nativeElement);
     }
   }
 
-  // --- CARGA DE DATOS ---
   async loadClientes(reset: boolean = false) {
-    if (this.loading() || this.loadingMore()) return;
+    if (!reset && (this.loading() || this.loadingMore())) return;
 
-    if (reset) { 
-      this.page = 1; 
-      this.hasMore.set(true); 
-      this.loading.set(true); 
-    } else { 
-      this.loadingMore.set(true); 
+    if (reset) {
+      this.page = 1;
+      this.hasMore.set(true);
+      this.loading.set(true);
+    } else {
+      this.loadingMore.set(true);
     }
 
     try {
       const offset = (this.page - 1) * this.pageSize;
       const filterParam = this.currentFilter() !== 'todos' ? this.currentFilter() : undefined;
-      const res = await this.api.listClientes({ q: this.q(), limit: this.pageSize, offset, filter: filterParam });
+      const res = await this.api.listClientes({
+        q: this.q().trim(),
+        limit: this.pageSize,
+        offset,
+        filter: filterParam,
+      });
       const data = res.data;
       const count = res.count;
 
       this.totalCount.set(count);
 
       if (reset) this.items.set(data);
-      else this.items.update(curr => [...curr, ...data]);
+      else this.items.update((curr) => [...curr, ...data]);
 
       if (this.items().length >= count || data.length < this.pageSize) {
         this.hasMore.set(false);
       } else {
         this.page++;
       }
-
-    } catch (e: any) {
-      this.snackBar.open('Error cargando clientes', 'Cerrar');
+    } catch {
+      this.snackBar.open('Error cargando clientes', 'Cerrar', { duration: 3000 });
     } finally {
-      this.loading.set(false); 
+      this.loading.set(false);
       this.loadingMore.set(false);
     }
   }
 
   onQInput(term: string): void {
     this.q.set(term);
-    this.loadClientes(true);
+    if (this.searchTimeout) {
+      clearTimeout(this.searchTimeout);
+      this.searchTimeout = null;
+    }
+    if (!term.trim()) {
+      this.loadClientes(true);
+      return;
+    }
+    this.searchTimeout = setTimeout(() => {
+      this.searchTimeout = null;
+      this.loadClientes(true);
+    }, 250);
   }
 
-  setFilter(f: 'todos' | '0-15' | '16-45' | '45plus' | 'falta_promo') {
+  setFilter(f: ClientesFiltro): void {
     this.currentFilter.set(f);
     this.loadClientes(true);
   }
 
-  // --- CRUD REAL ---
-  
-  // 1. Abrir Modal para Crear/Editar
+  clearFilters(): void {
+    if (this.searchTimeout) {
+      clearTimeout(this.searchTimeout);
+      this.searchTimeout = null;
+    }
+    this.q.set('');
+    this.currentFilter.set('todos');
+    this.loadClientes(true);
+  }
+
+  getFilterCount(f: ClientesFiltro): number | null {
+    if (!this.statsData) return null;
+    switch (f) {
+      case 'todos':
+        return this.statsData.total ?? null;
+      case '0-15':
+        return this.statsData.segmentos?.active_0_15 ?? null;
+      case '16-45':
+        return this.statsData.segmentos?.risk_16_45 ?? null;
+      case '45plus':
+        return this.statsData.segmentos?.lost_45plus ?? null;
+      case 'falta_promo':
+        return this.statsData.faltan_promo ?? null;
+    }
+  }
+
+  // --- CRUD ---
   openClienteDialog(cliente?: Cliente, event?: MouseEvent) {
-    event?.stopPropagation(); // Evitar que el click se propague si está en una lista
+    event?.stopPropagation();
 
     const dialogRef = this.dialog.open(ClienteDialogComponent, {
       width: '500px',
-      data: cliente || null
+      maxWidth: '94vw',
+      data: cliente || null,
     });
 
     dialogRef.afterClosed().subscribe(async (result) => {
-      if (!result) return; // Cancelado
+      if (!result) return;
 
       this.loading.set(true);
       try {
         if (cliente) {
-          // Update
           const updated = await this.api.updateCliente(cliente.id, result);
-          this.items.update(list => list.map(c => c.id === cliente.id ? { ...c, ...updated } : c));
+          this.items.update((list) =>
+            list.map((c) => (c.id === cliente.id ? { ...c, ...updated } : c))
+          );
           this.snackBar.open('Cliente actualizado', 'OK', { duration: 2500 });
         } else {
-          // Create
           const nuevo = await this.api.createCliente(result);
-          this.items.update(list => [nuevo, ...list]);
-          this.totalCount.update(c => c + 1);
+          this.items.update((list) => [nuevo, ...list]);
+          this.totalCount.update((c) => c + 1);
           this.snackBar.open('Cliente registrado', 'OK', { duration: 2500 });
         }
+        this.loadStats();
       } catch (e: any) {
         this.snackBar.open(e.message || 'Error al guardar', 'Cerrar', { duration: 3000 });
       } finally {
@@ -266,13 +350,13 @@ export class ClientesComponent implements OnInit, AfterViewInit, OnDestroy {
       title: 'Eliminar cliente',
       message: `¿Estás seguro de eliminar a ${cliente.nombre}? Esta acción no se puede deshacer.`,
       icon: 'delete_forever',
-      color: 'warn'
+      color: 'warn',
     };
-    
+
     const dialogRef = this.dialog.open(ConfirmDialogComponent, {
       data: dialogData,
       width: '360px',
-      panelClass: 'custom-modal-panel'
+      panelClass: 'custom-modal-panel',
     });
 
     const confirmacion = await dialogRef.afterClosed().toPromise();
@@ -280,21 +364,37 @@ export class ClientesComponent implements OnInit, AfterViewInit, OnDestroy {
 
     try {
       await this.api.deleteCliente(cliente.id);
-      this.items.update(list => list.filter(c => c.id !== cliente.id));
+      this.items.update((list) => list.filter((c) => c.id !== cliente.id));
+      this.totalCount.update((c) => Math.max(0, c - 1));
+      this.loadStats();
       this.snackBar.open('Cliente eliminado', 'OK', { duration: 2500 });
-    } catch (e) {
-      this.snackBar.open('No se pudo eliminar', 'Cerrar');
+    } catch {
+      this.snackBar.open('No se pudo eliminar', 'Cerrar', { duration: 3000 });
     }
   }
 
-  // --- LÓGICA DE NEGOCIO ---  // Helpers Visuales
-  getStatusColor(fechaUltimaVisita?: string): string {
-    if (!fechaUltimaVisita) return '#9e9e9e'; 
-    const diff = new Date().getTime() - new Date(fechaUltimaVisita).getTime();
+  // --- Helpers Visuales ---
+  getActivityStatus(fechaUltimaVisita?: string): {
+    label: string;
+    tone: 'active' | 'risk' | 'lost' | 'none';
+  } {
+    if (!fechaUltimaVisita) return { label: 'Sin visitas', tone: 'none' };
+    const diff = Date.now() - new Date(fechaUltimaVisita).getTime();
     const dias = diff / (1000 * 3600 * 24);
-    if (dias <= 15) return '#4caf50'; 
-    if (dias <= 45) return '#ffc107'; 
-    return '#f44336';                 
+    if (dias <= 15) return { label: 'Activo', tone: 'active' };
+    if (dias <= 45) return { label: 'En riesgo', tone: 'risk' };
+    return { label: 'Inactivo +45d', tone: 'lost' };
+  }
+
+  getRelativeVisit(fechaUltimaVisita?: string): string {
+    if (!fechaUltimaVisita) return 'Sin visitas registradas';
+    const diff = Math.max(0, Date.now() - new Date(fechaUltimaVisita).getTime());
+    const dias = Math.floor(diff / (1000 * 3600 * 24));
+    if (dias === 0) return 'Hoy';
+    if (dias === 1) return 'Ayer';
+    if (dias < 30) return `Hace ${dias} días`;
+    const meses = Math.floor(dias / 30);
+    return meses === 1 ? 'Hace 1 mes' : `Hace ${meses} meses`;
   }
 
   hasPromoThisMonth(c: Cliente): boolean {
@@ -302,12 +402,6 @@ export class ClientesComponent implements OnInit, AfterViewInit, OnDestroy {
     const date = new Date(c.fecha_ultima_promo);
     const now = new Date();
     return date.getMonth() === now.getMonth() && date.getFullYear() === now.getFullYear();
-  }
-
-  isInactiveMoreThan15Days(c: Cliente): boolean {
-    if (!c.ultima_visita) return false;
-    const diff = new Date().getTime() - new Date(c.ultima_visita).getTime();
-    return (diff / (1000 * 3600 * 24)) > 15;
   }
 
   getCicloActual(c: Cliente): number {
@@ -322,23 +416,23 @@ export class ClientesComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   // --- CRM Acciones ---
-
   openCampaignSettings() {
     const dialogRef = this.dialog.open(CampaignSettingsDialogComponent, {
       width: '500px',
-      data: { 
-        promoMsg: this.promoMessage(), 
+      maxWidth: '94vw',
+      data: {
+        promoMsg: this.promoMessage(),
         promoLink: this.promoLink(),
-        remMsg: this.reminderMessage() 
-      }
+        remMsg: this.reminderMessage(),
+      },
     });
 
-    dialogRef.afterClosed().subscribe(res => {
+    dialogRef.afterClosed().subscribe((res) => {
       if (!res) return;
       this.promoMessage.set(res.promoMsg);
       this.promoLink.set(res.promoLink);
       this.reminderMessage.set(res.remMsg);
-      
+
       localStorage.setItem('nc_promo_msg', res.promoMsg);
       localStorage.setItem('nc_promo_link', res.promoLink || '');
       localStorage.setItem('nc_rem_msg', res.remMsg);
@@ -348,8 +442,10 @@ export class ClientesComponent implements OnInit, AfterViewInit, OnDestroy {
 
   async sendPromo(cliente: Cliente, event: MouseEvent) {
     event.stopPropagation();
-    if (!cliente.telefono) {
-      this.snackBar.open('El cliente no tiene teléfono.', 'Cerrar', { duration: 3000 });
+    if (!cliente.telefono || !cliente.permite_whatsapp || this.hasPromoThisMonth(cliente)) {
+      if (!cliente.telefono) {
+        this.snackBar.open('El cliente no tiene teléfono.', 'Cerrar', { duration: 3000 });
+      }
       return;
     }
 
@@ -362,25 +458,26 @@ export class ClientesComponent implements OnInit, AfterViewInit, OnDestroy {
     }
 
     let tel = cliente.telefono.replace(/\D/g, '');
-    if (tel.length === 10) {
-      tel = '52' + tel;
-    }
+    if (tel.length === 10) tel = '52' + tel;
     window.open(`https://api.whatsapp.com/send?phone=${tel}&text=${encodeURIComponent(rawMsg)}`, '_blank');
 
-    // Marcamos como enviado hoy si no lo estaba
     if (!this.hasPromoThisMonth(cliente)) {
       try {
         const today = new Date().toISOString();
         const newCount = (cliente.invitaciones_enviadas || 0) + 1;
-        await this.api.updateCliente(cliente.id, { 
+        await this.api.updateCliente(cliente.id, {
           fecha_ultima_promo: today,
-          invitaciones_enviadas: newCount
+          invitaciones_enviadas: newCount,
         });
-        this.items.update(list => list.map(c => c.id === cliente.id ? { ...c, fecha_ultima_promo: today, invitaciones_enviadas: newCount } : c));
-        // Si estamos en filtro falta_promo, lo quitamos visualmente
+        this.items.update((list) =>
+          list.map((c) =>
+            c.id === cliente.id ? { ...c, fecha_ultima_promo: today, invitaciones_enviadas: newCount } : c
+          )
+        );
         if (this.currentFilter() === 'falta_promo') {
-          this.items.update(list => list.filter(c => c.id !== cliente.id));
+          this.items.update((list) => list.filter((c) => c.id !== cliente.id));
         }
+        this.loadStats();
       } catch (e) {
         console.error('No se pudo guardar la fecha promocional', e);
       }
@@ -389,8 +486,10 @@ export class ClientesComponent implements OnInit, AfterViewInit, OnDestroy {
 
   sendReminder(cliente: Cliente, event: MouseEvent) {
     event.stopPropagation();
-    if (!cliente.telefono) {
-      this.snackBar.open('El cliente no tiene teléfono.', 'Cerrar', { duration: 3000 });
+    if (!cliente.telefono || !cliente.permite_whatsapp) {
+      if (!cliente.telefono) {
+        this.snackBar.open('El cliente no tiene teléfono.', 'Cerrar', { duration: 3000 });
+      }
       return;
     }
 
@@ -399,17 +498,23 @@ export class ClientesComponent implements OnInit, AfterViewInit, OnDestroy {
       .replace(/\[Nombre\]/g, cliente.nombre.split(' ')[0])
       .replace(/\[Monedero\]/g, saldoMonedero);
     let tel = cliente.telefono.replace(/\D/g, '');
-    if (tel.length === 10) {
-      tel = '52' + tel;
-    }
+    if (tel.length === 10) tel = '52' + tel;
     window.open(`https://api.whatsapp.com/send?phone=${tel}&text=${encodeURIComponent(rawMsg)}`, '_blank');
 
-    // Incrementar contador de invitaciones y registrar fecha del último recordatorio
     const newCount = (cliente.invitaciones_enviadas || 0) + 1;
     const today = new Date().toISOString();
-    this.api.updateCliente(cliente.id, { invitaciones_enviadas: newCount, ultimo_recordatorio_at: today }).then(() => {
-      this.items.update(list => list.map(c => c.id === cliente.id ? { ...c, invitaciones_enviadas: newCount, ultimo_recordatorio_at: today } : c));
-    }).catch(err => console.error('Error al actualizar contador de invitaciones', err));
+    this.api
+      .updateCliente(cliente.id, { invitaciones_enviadas: newCount, ultimo_recordatorio_at: today })
+      .then(() => {
+        this.items.update((list) =>
+          list.map((c) =>
+            c.id === cliente.id
+              ? { ...c, invitaciones_enviadas: newCount, ultimo_recordatorio_at: today }
+              : c
+          )
+        );
+      })
+      .catch((err) => console.error('Error al actualizar contador de invitaciones', err));
   }
 
   onViewOrders(cliente: Cliente, event: MouseEvent) {
@@ -417,4 +522,3 @@ export class ClientesComponent implements OnInit, AfterViewInit, OnDestroy {
     this.router.navigate(['/clientes', cliente.id, 'historial']);
   }
 }
-

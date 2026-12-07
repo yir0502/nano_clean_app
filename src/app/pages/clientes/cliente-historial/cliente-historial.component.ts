@@ -221,6 +221,7 @@ export class ClienteHistorialComponent implements OnInit {
 
     const dialogRef = this.dialog.open(ClienteDialogComponent, {
       width: '500px',
+      maxWidth: '94vw',
       data: cli,
     });
 

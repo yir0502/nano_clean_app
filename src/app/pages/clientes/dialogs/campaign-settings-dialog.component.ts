@@ -59,8 +59,8 @@ import {
     </div>
   `,
   styles: [`
-    .form-cols { display: flex; flex-direction: column; gap: 4px; padding-top: 10px; min-width: 320px; }
-    h3 { font-size: 14px; font-weight: 600; margin: 0 0 8px 0; color: #3f51b5; }
+    .form-cols { display: flex; flex-direction: column; gap: 4px; padding-top: 10px; width: 100%; box-sizing: border-box; }
+    h3 { font-size: 14px; font-weight: 700; margin: 0 0 8px 0; color: #196aff; }
   `],
 })
 export class CampaignSettingsDialogComponent {

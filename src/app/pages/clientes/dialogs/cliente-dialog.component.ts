@@ -83,13 +83,16 @@ import { Cliente } from '../../../core/models';
     </form>
   `,
   styles: [`
-    .dialog-content { display: flex; flex-direction: column; gap: 12px; padding-top: 10px; min-width: 300px; }
+    .dialog-content { display: flex; flex-direction: column; gap: 12px; padding-top: 10px; width: 100%; box-sizing: border-box; }
     .full-width { width: 100%; }
     .row { display: flex; gap: 12px; }
-    .half-width { flex: 1; }
-    .divider { margin: 8px 0; border: 0; border-top: 1px solid #eee; }
-    .toggle-row { display: flex; justify-content: space-between; align-items: center; background: #f9fafb; padding: 12px; border-radius: 8px; }
-    .toggle-label { font-size: 14px; font-weight: 500; color: #374151; }
+    .half-width { flex: 1; min-width: 0; }
+    .divider { margin: 8px 0; border: 0; border-top: 1px solid #e2e8f0; }
+    .toggle-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; background: #f8fafc; border: 1px solid #e2e8f0; padding: 12px; border-radius: 10px; }
+    .toggle-label { font-size: 13.5px; font-weight: 600; color: #334155; }
+    @media (max-width: 480px) {
+      .row { flex-direction: column; gap: 0; }
+    }
   `]
 })
 export class ClienteDialogComponent implements OnInit {
