@@ -77,7 +77,25 @@
           class="order-card"
           [ngClass]="card.stage.cssClass"
           [routerLink]="['/pedidos', card.pedido.id]">
-          <div class="order-card__top">
+          <div class="order-card__head">
+            <div class="order-card__title-wrap">
+              <h3 class="order-customer">{{ card.pedido.cliente_nombre || 'Cliente general' }}</h3>
+              <span class="order-folio">{{ card.pedido.folio }}</span>
+            </div>
+            <div class="order-card__actions">
+              <button
+                type="button"
+                class="share-pill-btn"
+                (click)="sendWhatsapp(card.pedido, $event)"
+                [attr.aria-label]="'Compartir pedido ' + card.pedido.folio + ' por WhatsApp'">
+                <mat-icon aria-hidden="true">share</mat-icon>
+                <span>Compartir</span>
+              </button>
+              <mat-icon class="order-chevron" aria-hidden="true">chevron_right</mat-icon>
+            </div>
+          </div>
+
+          <div class="order-submeta">
             <span class="branch-chip">
               <mat-icon aria-hidden="true">store</mat-icon>
               <span>{{ card.pedido.sucursal_nombre || 'Sin sucursal' }}</span>
@@ -86,25 +104,19 @@
               <mat-icon aria-hidden="true">event</mat-icon>
               {{ card.dueDateLabel }}
             </span>
-          </div>
-
-          <div class="order-card__body">
-            <div class="order-card__identity">
-              <h3 class="order-customer">{{ card.pedido.cliente_nombre || 'Cliente general' }}</h3>
-              <div class="order-submeta">
-                <span class="order-folio">{{ card.pedido.folio }}</span>
-                <span *ngIf="card.hasDebt" class="charge-pill charge-pill--due">
-                  Por cobrar {{ card.formattedSaldo }}
-                </span>
-                <span *ngIf="card.isPaid" class="charge-pill charge-pill--paid">
-                  Pagado
-                </span>
-              </div>
-            </div>
-            <mat-icon class="order-chevron" aria-hidden="true">chevron_right</mat-icon>
+            <span *ngIf="card.hasDebt" class="charge-pill charge-pill--due">
+              Por cobrar {{ card.formattedSaldo }}
+            </span>
+            <span *ngIf="card.isPaid" class="charge-pill charge-pill--paid">
+              Pagado
+            </span>
           </div>
 
           <div class="order-progress" [attr.aria-label]="'Etapa actual: ' + card.stage.label">
+            <span class="order-progress__label" [ngClass]="card.stage.cssClass">
+              <mat-icon aria-hidden="true">{{ card.stage.icon }}</mat-icon>
+              {{ card.stage.label }}
+            </span>
             <div class="order-progress__track">
               <span
                 *ngFor="let step of activeStages"
@@ -114,25 +126,7 @@
                 [attr.title]="step.label">
               </span>
             </div>
-            <div class="order-progress__caption">
-              <span class="order-progress__label" [ngClass]="card.stage.cssClass">
-                <mat-icon aria-hidden="true">{{ card.stage.icon }}</mat-icon>
-                {{ card.stage.label }}
-              </span>
-              <span class="order-progress__pct">{{ card.stage.percent }}%</span>
-            </div>
-          </div>
-
-          <div class="order-card__footer">
-            <span class="order-card__hint">Ver detalle</span>
-            <button
-              type="button"
-              class="share-pill-btn"
-              (click)="sendWhatsapp(card.pedido, $event)"
-              [attr.aria-label]="'Compartir pedido ' + card.pedido.folio + ' por WhatsApp'">
-              <mat-icon aria-hidden="true">share</mat-icon>
-              <span>Compartir</span>
-            </button>
+            <span class="order-progress__pct">{{ card.stage.percent }}%</span>
           </div>
         </article>
       </div>

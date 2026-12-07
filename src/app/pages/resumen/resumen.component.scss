@@ -22,10 +22,10 @@ $cshadow-h: 0 12px 24px -4px rgba($s9, .12), 0 4px 10px -2px rgba($s9, .06);
 .page-container.resumen-page { max-width: 1120px; font-family: var(--font-ui); }
 .resumen-section { margin-bottom: 24px; }
 
-.resumen-skeleton, .state-card, .empty-orders, .empty-recent, .order-card, .order-progress, .kpi-card, .chart-card, .chart-empty, .donut-center, .donut-breakdown, .recent-list, .recent-card { display: flex; flex-direction: column; }
+.resumen-skeleton, .state-card, .empty-orders, .empty-recent, .order-card, .kpi-card, .chart-card, .chart-empty, .donut-center, .donut-breakdown, .recent-list, .recent-card { display: flex; flex-direction: column; }
 .header-pill, .state-card__icon, .empty-orders__icon, .branch-chip, .order-due, .charge-pill, .order-progress__label, .share-pill-btn, .kpi-icon-badge, .chart-card__icon, .chart-insight-pill, .range-pills, .meta-item, .branch-pill, .method-pill, .pedido-chip { display: inline-flex; align-items: center; }
 .state-card__icon, .empty-orders__icon, .kpi-icon-badge, .chart-card__icon, .chart-empty, .donut-center { justify-content: center; }
-.order-card__top, .order-card__body, .order-progress__caption, .order-card__footer, .kpi-top, .chart-card__header, .recent-card__top { display: flex; align-items: center; justify-content: space-between; }
+.order-card__head, .kpi-top, .chart-card__header, .recent-card__top { display: flex; align-items: center; justify-content: space-between; }
 .header-pill, .branch-chip, .charge-pill, .order-progress__step, .share-pill-btn, .chart-insight-pill, .range-pills, .range-pill, .pedido-chip { border-radius: 999px; }
 .state-card, .empty-orders, .empty-recent, .order-card, .kpi-card, .chart-card, .recent-card { border-radius: 16px; border: $cb; background: #fff; box-shadow: $cshadow; }
 .order-card:hover, .kpi-card:hover, .recent-card:hover { box-shadow: $cshadow-h; }
@@ -33,7 +33,7 @@ $cshadow-h: 0 12px 24px -4px rgba($s9, .12), 0 4px 10px -2px rgba($s9, .06);
 .charge-pill, .order-progress__pct, .kpi-value, .chart-insight-pill, .donut-center__value, .donut-row__count, .donut-row__pct, .recent-card__amount { font-variant-numeric: tabular-nums; }
 .order-card:focus-visible, .kpi-card:focus-visible, .range-pill:focus-visible, .recent-card:focus-visible, .pedido-chip:focus-visible { outline: 2px solid $p; outline-offset: 2px; }
 .header-pill, .charge-pill, .order-progress__pct, .share-pill-btn, .kpi-label, .chart-card__title, .chart-insight-pill, .range-pill, .donut-row__count, .donut-row__pct, .recent-card__cat, .pedido-chip { font-weight: 700; }
-.branch-chip, .order-due, .order-folio, .order-progress__label, .order-card__hint, .kpi-subtitle, .range-status, .donut-center__label, .donut-row__label, .branch-pill, .method-pill { font-weight: 600; }
+.branch-chip, .order-due, .order-folio, .order-progress__label, .kpi-subtitle, .range-status, .donut-center__label, .donut-row__label, .branch-pill, .method-pill { font-weight: 600; }
 
 .header-pill {
   padding: 5px 12px; font-size: 12px; white-space: nowrap; border: 1px solid transparent;
@@ -45,7 +45,7 @@ $cshadow-h: 0 12px 24px -4px rgba($s9, .12), 0 4px 10px -2px rgba($s9, .06);
 .resumen-skeleton { gap: 16px; }
 .sk-header, .sk-block { background: linear-gradient(90deg, $s1 25%, $bdr 50%, $s1 75%); background-size: 200% 100%; animation: shimmer 1.4s infinite; border-radius: 14px; }
 .sk-header { width: 210px; height: 28px; border-radius: 8px; }
-.sk-order { height: 156px; }
+.sk-order { height: 98px; }
 .sk-kpi { height: 116px; &--wide { grid-column: 1 / -1; height: 128px; } }
 .sk-chart { height: 270px; &--wide { height: 310px; } }
 .sk-recent { height: 84px; }
@@ -68,43 +68,39 @@ $cshadow-h: 0 12px 24px -4px rgba($s9, .12), 0 4px 10px -2px rgba($s9, .06);
 .stage--listo, .stage--entregado { --sc: #047857; }
 .stage--cancelado { --sc: #b91c1c; }
 
-.orders-grid { display: grid; grid-template-columns: 1fr; gap: 12px; }
+.orders-grid { display: grid; grid-template-columns: 1fr; gap: 9px; }
 .order-card {
-  gap: 0; padding: 0; overflow: hidden; cursor: pointer;
+  gap: 7px; padding: 10px 12px; border-radius: 13px; overflow: hidden; cursor: pointer;
   border: 1.5px solid $cbdr-h; border-left: 4px solid var(--sc, #196aff);
-  box-shadow: 0 4px 14px -2px rgba($s9, .12), 0 2px 6px -1px rgba($s9, .07);
-  transition: transform .18s, box-shadow .18s, border-color .18s;
-  &:hover { transform: translateY(-2px); border-color: $s5; border-left-color: var(--sc, #196aff); }
+  box-shadow: 0 3px 10px -2px rgba($s9, .1), 0 1px 4px -1px rgba($s9, .06);
+  transition: transform .16s, box-shadow .16s, border-color .16s;
+  &:hover { transform: translateY(-1px); border-color: $s5; border-left-color: var(--sc, #196aff); }
 }
-.order-card__top { gap: 8px; flex-wrap: wrap; padding: 9px 14px; background: $bdr; border-bottom: 1px solid $cbdr; }
-.branch-chip { gap: 5px; padding: 3px 9px; background: #fff; border: 1px solid $cbdr; color: #1e293b; font-size: 11.5px; max-width: 100%; mat-icon { @include ic(14px); color: #475569; flex-shrink: 0; } }
-.order-due { gap: 3px; font-size: 11.5px; color: $s7; white-space: nowrap; mat-icon { @include ic(14px); color: #475569; } }
-.order-card__body { gap: 10px; padding: 12px 14px 0; }
-.order-card__identity { min-width: 0; flex: 1; }
-.order-customer { margin: 0 0 5px; font-size: 15px; font-weight: 700; color: $s9; }
-.order-submeta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.order-folio { font-family: var(--font-mono); font-size: 11.5px; color: $s7; background: $s1; border: 1px solid $cbdr; padding: 2px 7px; border-radius: 6px; }
-.charge-pill {
-  padding: 2px 8px; font-size: 11.5px;
-  &--due { background: #ffedd5; border: 1px solid #fdba74; color: #9a3412; }
-  &--paid { background: #dcfce7; border: 1px solid #86efac; color: #166534; }
-}
-.order-chevron { @include ic(20px); color: #475569; flex-shrink: 0; }
-
-.order-progress { gap: 6px; padding: 10px 14px 12px; }
-.order-progress__track { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; }
-.order-progress__step { height: 6px; background: $cbdr; &.is-done { background: #34d399; } &.is-current { background: $p; box-shadow: 0 0 0 2px rgba(25, 106, 255, .16); } }
-.order-progress__caption { font-size: 11.5px; color: $s7; }
-.order-progress__pct { color: $s7; }
-.order-progress__label { gap: 5px; color: var(--sc, $s7); mat-icon { @include ic(15px); color: currentColor; } }
-.order-card__footer { padding: 9px 14px; background: $s1; border-top: 1px solid $cbdr; }
-.order-card__hint { font-size: 12px; color: $s7; }
+.order-card__head { gap: 8px; }
+.order-card__title-wrap { display: flex; align-items: center; gap: 6px; min-width: 0; flex: 1; }
+.order-customer { margin: 0; font-size: 14.5px; font-weight: 700; color: $s9; line-height: 1.2; }
+.order-folio { font-family: var(--font-mono); font-size: 11px; color: $s7; background: $s1; border: 1px solid $cbdr; padding: 1px 6px; border-radius: 5px; flex-shrink: 0; }
+.order-card__actions { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
 .share-pill-btn {
-  gap: 5px; height: 30px; padding: 0 12px; border: 1px solid #86efac; background: #ecfdf5; color: #15803d; font-family: inherit; font-size: 12px; cursor: pointer; transition: background .16s;
-  mat-icon { @include ic(15px); }
+  gap: 4px; height: 26px; padding: 0 9px; border: 1px solid #86efac; background: #ecfdf5; color: #15803d; font-family: inherit; font-size: 11.5px; cursor: pointer; transition: background .16s;
+  mat-icon { @include ic(14px); }
   &:hover { background: #dcfce7; }
   &:focus-visible { outline: 2px solid #16a34a; outline-offset: 2px; }
 }
+.order-chevron { @include ic(18px); color: #64748b; flex-shrink: 0; }
+.order-submeta { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.branch-chip { gap: 4px; padding: 2px 7px; background: $s1; border: 1px solid $cbdr; color: #1e293b; font-size: 11px; max-width: 150px; mat-icon { @include ic(13px); color: #475569; flex-shrink: 0; } }
+.order-due { gap: 3px; font-size: 11px; color: $s7; white-space: nowrap; mat-icon { @include ic(13px); color: #64748b; } }
+.charge-pill {
+  padding: 2px 7px; font-size: 11px; margin-left: auto;
+  &--due { background: #ffedd5; border: 1px solid #fdba74; color: #9a3412; }
+  &--paid { background: #dcfce7; border: 1px solid #86efac; color: #166534; }
+}
+.order-progress { display: flex; align-items: center; gap: 8px; padding-top: 7px; border-top: 1px solid $s1; }
+.order-progress__label { gap: 4px; font-size: 11.5px; white-space: nowrap; color: var(--sc, $s7); mat-icon { @include ic(14px); color: currentColor; } }
+.order-progress__track { flex: 1; min-width: 60px; display: grid; grid-template-columns: repeat(5, 1fr); gap: 3px; }
+.order-progress__step { height: 5px; background: $cbdr; &.is-done { background: #34d399; } &.is-current { background: $p; box-shadow: 0 0 0 1.5px rgba(25, 106, 255, .18); } }
+.order-progress__pct { font-size: 11.5px; color: $s7; min-width: 30px; text-align: right; }
 
 .kpis-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; }
 .kpi-card {
@@ -216,7 +212,7 @@ $cshadow-h: 0 12px 24px -4px rgba($s9, .12), 0 4px 10px -2px rgba($s9, .06);
 @keyframes pulse { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: .45; transform: scale(1.25); } }
 
 @media (min-width: 900px) {
-  .orders-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+  .orders-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
   .kpis-grid { grid-template-columns: 1.25fr 1fr 1fr 1fr; gap: 14px; }
   .sk-kpi--wide, .kpi-card--hero, .kpi-card--deuda { grid-column: auto; }
   .charts-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
