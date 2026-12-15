@@ -189,6 +189,16 @@
       </mat-card-content>
     </mat-card>
 
+    <app-rastreo-extras
+      class="animate-up"
+      style="animation-delay: 0.25s;"
+      [extrasDisponibles]="pedido()?.extras_disponibles || []"
+      [extrasAplicados]="pedido()?.extras_aplicados || []"
+      [puedeEditar]="!!pedido()?.puede_editar_extras"
+      [togglingId]="togglingExtraId()"
+      (toggleExtra)="toggleExtraCliente($event)">
+    </app-rastreo-extras>
+
     <div class="photos-grid animate-up" *ngIf="pedido()?.fotos?.length" style="animation-delay: 0.5s;">
       <h2>Evidencia Fotográfica</h2>
       <div class="grid">

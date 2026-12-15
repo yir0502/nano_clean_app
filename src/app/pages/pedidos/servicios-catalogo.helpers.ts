@@ -1,6 +1,8 @@
 import type {
   CategoriaServicio,
+  PedidoExtraAplicado,
   ServicioCatalogo,
+  ServicioExtraCatalogo,
   TipoCobroServicio,
 } from '../../core/models';
 
@@ -242,6 +244,11 @@ export interface ServicioSeleccionadoItem {
   cantidad: number;
   subtotal: number;
   aplicoMinimo: boolean;
+  esExpress?: boolean;
+  cargoExpress?: number;
+  precioBase?: number;
+  permiteExpress?: boolean;
+  expressExtraDisponible?: number;
 }
 
 function formatCantidadNumero(value: number): string {
@@ -253,11 +260,12 @@ function formatCantidadNumero(value: number): string {
 
 export function formatServicioItemDescripcion(item: ServicioSeleccionadoItem): string {
   const nombreCompleto = formatServicioNombreCompleto(item);
+  const sufijoExpress = item.esExpress ? ' + Express' : '';
   const qty = formatCantidadNumero(item.cantidad);
 
   switch (item.tipoCobro) {
     case 'kg': {
-      const base = `${qty} kg ${nombreCompleto}`.trim();
+      const base = `${qty} kg ${nombreCompleto}${sufijoExpress}`.trim();
       if (item.aplicoMinimo && item.minimoKg !== null && item.minimoKg > 0) {
         return `${base} (mín. ${formatCantidadNumero(item.minimoKg)} kg)`;
       }
@@ -265,12 +273,122 @@ export function formatServicioItemDescripcion(item: ServicioSeleccionadoItem): s
     }
     case 'par':
       return item.cantidad === 1
-        ? `1 par ${nombreCompleto}`.trim()
-        : `${qty} pares ${nombreCompleto}`.trim();
+        ? `1 par ${nombreCompleto}${sufijoExpress}`.trim()
+        : `${qty} pares ${nombreCompleto}${sufijoExpress}`.trim();
     case 'pieza':
     default:
-      return item.cantidad === 1 ? nombreCompleto : `${qty}x ${nombreCompleto}`.trim();
+      return item.cantidad === 1
+        ? `${nombreCompleto}${sufijoExpress}`.trim()
+        : `${qty}x ${nombreCompleto}${sufijoExpress}`.trim();
   }
+}
+
+export function extraerKilosDeTexto(descripcion: string | null | undefined): number {
+  if (typeof descripcion !== 'string' || !descripcion.trim()) {
+    return 0;
+  }
+  const segmentos = descripcion
+    .split(/[\n,]/)
+    .map((s) => s.trim())
+    .filter((s) => s.length > 0 && !s.startsWith('+'));
+
+  let total = 0;
+  for (const seg of segmentos) {
+    const limpio = seg.replace(/\(\s*m[ií]n\.?[^)]*\)/gi, '');
+    const re = /(\d+(?:\.\d+)?)\s*k(?:g|ilos?|gs)\b/gi;
+    let match: RegExpExecArray | null;
+    while ((match = re.exec(limpio)) !== null) {
+      const val = Number(match[1]);
+      if (Number.isFinite(val) && val > 0) {
+        total += val;
+      }
+    }
+  }
+  return Math.round(total * 100) / 100;
+}
+
+export function calcularExtraPedido(
+  extra: Pick<ServicioExtraCatalogo, 'tipo_cobro' | 'precio'>,
+  kilosBase: number
+): { aplicable: boolean; monto: number; cantidadKg: number | null } {
+  const precio = Math.max(0, Number(extra.precio) || 0);
+  if (extra.tipo_cobro === 'kg') {
+    const safeKg = Number.isFinite(kilosBase) && kilosBase > 0 ? Math.round(kilosBase * 100) / 100 : 0;
+    if (safeKg <= 0) {
+      return { aplicable: false, monto: 0, cantidadKg: null };
+    }
+    return {
+      aplicable: true,
+      monto: Math.round(precio * safeKg * 100) / 100,
+      cantidadKg: safeKg,
+    };
+  }
+  return {
+    aplicable: true,
+    monto: Math.round(precio * 100) / 100,
+    cantidadKg: null,
+  };
+}
+
+export function formatExtraEtiqueta(
+  extra: Pick<PedidoExtraAplicado, 'nombre' | 'tipo_cobro' | 'cantidad_kg'>
+): string {
+  const nombre = (extra.nombre ?? '').trim();
+  if (extra.tipo_cobro === 'kg' && extra.cantidad_kg && extra.cantidad_kg > 0) {
+    return `+ ${nombre} (${formatCantidadNumero(extra.cantidad_kg)} kg)`;
+  }
+  return `+ ${nombre}`;
+}
+
+export function reconciliarDescripcionConExtras(
+  descripcionActual: string | null | undefined,
+  extrasActuales: readonly PedidoExtraAplicado[],
+  extrasNuevos: readonly PedidoExtraAplicado[]
+): string {
+  const texto = typeof descripcionActual === 'string' ? descripcionActual.trim() : '';
+  const nombresARemover = new Set<string>(
+    [...extrasActuales, ...extrasNuevos]
+      .map((e) => (e.nombre ?? '').trim().toLowerCase())
+      .filter(Boolean)
+  );
+
+  const esExtraSegmento = (segmento: string): boolean => {
+    const limpio = segmento.trim();
+    if (!limpio.startsWith('+')) return false;
+    const sinMas = limpio.replace(/^\+\s*/, '');
+    const base = sinMas.replace(/\s*\([^)]*\)\s*$/, '').trim().toLowerCase();
+    return nombresARemover.has(base);
+  };
+
+  if (texto.includes('\n')) {
+    const lineas = texto
+      .split(/\r?\n/)
+      .map((linea) =>
+        linea
+          .split(',')
+          .map((p) => p.trim())
+          .filter((p) => p.length > 0 && !esExtraSegmento(p))
+          .join(', ')
+      )
+      .filter((linea) => linea.length > 0);
+    for (const extra of extrasNuevos) {
+      lineas.push(formatExtraEtiqueta(extra));
+    }
+    return lineas.join('\n');
+  }
+
+  const partes = texto
+    ? texto
+        .split(',')
+        .map((p) => p.trim())
+        .filter((p) => p.length > 0 && !esExtraSegmento(p))
+    : [];
+
+  for (const extra of extrasNuevos) {
+    partes.push(formatExtraEtiqueta(extra));
+  }
+
+  return partes.join(', ');
 }
 
 export function buildResumenDescripcionItems(

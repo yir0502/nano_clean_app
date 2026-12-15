@@ -3,8 +3,9 @@ import { CommonModule } from '@angular/common';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { ApiClientService } from '../../core/api-client.service';
 import { PedidoActionsService } from '../../core/pedido-actions.service';
-import { Pedido } from '../../core/models';
+import { PedidoExtraAplicado, RastreoExtraDisponible } from '../../core/models';
 import { BUSINESS_CONFIG } from '../../core/config/business.config';
+import { RastreoExtrasComponent } from './rastreo-extras.component';
 
 import { MatCardModule } from '@angular/material/card';
 import { MatIconModule } from '@angular/material/icon';
@@ -24,6 +25,7 @@ export interface LealtadInfo {
 }
 
 export interface PedidoRastreo {
+  org_id?: string;
   folio: string;
   cliente: string;
   descripcion?: string;
@@ -35,6 +37,10 @@ export interface PedidoRastreo {
   promo_canjeada?: boolean;
   fotos?: { url: string; nota?: string }[];
   lealtad?: LealtadInfo;
+  puede_editar_extras?: boolean;
+  kilos_base?: number;
+  extras_aplicados?: PedidoExtraAplicado[];
+  extras_disponibles?: RastreoExtraDisponible[];
 }
 
 @Component({
@@ -43,7 +49,7 @@ export interface PedidoRastreo {
   imports: [
     CommonModule, RouterLink,
     MatCardModule, MatIconModule, MatButtonModule, MatProgressSpinnerModule, MatChipsModule,
-    MatSnackBarModule
+    MatSnackBarModule, RastreoExtrasComponent
   ],
   templateUrl: './rastreo.component.html',
   styleUrls: ['./rastreo.component.scss']
@@ -60,6 +66,7 @@ export class RastreoComponent implements OnInit {
   pedido = signal<PedidoRastreo | null>(null);
   canjeando = signal(false);
   canjeOk = signal<string | null>(null);
+  togglingExtraId = signal<string | null>(null);
 
   // --- CAMBIO 1: Agregamos los pasos nuevos al Array visual ---
   steps = [
@@ -174,6 +181,37 @@ export class RastreoComponent implements OnInit {
       this.snack.open(e.message || 'Error al canjear', 'Cerrar', { duration: 4000 });
     } finally {
       this.canjeando.set(false);
+    }
+  }
+
+  async toggleExtraCliente(ev: { extraId: string; habilitado: boolean }) {
+    const folio = this.pedido()?.folio;
+    if (!folio || this.togglingExtraId()) return;
+
+    let orgId = this.route.snapshot.paramMap.get('orgId');
+    if (!orgId || !this.isUuid(orgId)) {
+      orgId = this.pedido()?.org_id || null;
+    }
+
+    this.togglingExtraId.set(ev.extraId);
+    try {
+      const res = await this.api.toggleExtraPedidoPublico<PedidoRastreo>(
+        orgId,
+        folio,
+        ev.extraId,
+        ev.habilitado
+      );
+      if (res?.detalle) {
+        this.pedido.set(res.detalle);
+      }
+      if (res?.mensaje) {
+        this.snack.open(res.mensaje, 'OK', { duration: 3000 });
+      }
+    } catch (e: unknown) {
+      const msg = e instanceof Error ? e.message : 'No se pudo actualizar el servicio extra';
+      this.snack.open(msg, 'Cerrar', { duration: 4000 });
+    } finally {
+      this.togglingExtraId.set(null);
     }
   }
 

@@ -14,7 +14,7 @@
       </h2>
     </div>
 
-    <div class="header-actions">
+    <div class="header-actions" *ngIf="vistaActiva() === 'servicios'">
       <button
         type="button"
         class="btn-secondary"
@@ -34,229 +34,483 @@
         <span>Nuevo servicio</span>
       </button>
     </div>
-  </header>
 
-  <section class="filter-box" aria-label="Filtros del catálogo de servicios">
-    <div class="cat-tabs" role="tablist" aria-label="Filtrar por categoría">
+    <div class="header-actions" *ngIf="vistaActiva() === 'extras'">
       <button
-        *ngFor="let tab of categoriaTabs(); trackBy: trackByCategoriaTab"
         type="button"
-        role="tab"
-        class="cat-tab"
-        [class.active]="categoriaFiltro() === tab.key"
-        [attr.aria-selected]="categoriaFiltro() === tab.key"
-        (click)="setCategoriaFiltro(tab.key)">
-        <mat-icon aria-hidden="true">{{ tab.icon }}</mat-icon>
-        <span>{{ tab.label }}</span>
-        <span class="tab-cnt">{{ tab.count }}</span>
+        class="btn-secondary"
+        [disabled]="seedingExtras() || loadingExtras()"
+        (click)="cargarExtrasSugeridos()">
+        <mat-icon aria-hidden="true">auto_awesome</mat-icon>
+        <span>{{ seedingExtras() ? 'Cargando...' : 'Sugerido (Perlas)' }}</span>
       </button>
-    </div>
 
-    <div class="filter-row">
-      <div class="search-box">
-        <mat-icon aria-hidden="true">search</mat-icon>
-        <input
-          type="search"
-          class="search-input"
-          [value]="searchQuery()"
-          (input)="onSearchInputEvent($event)"
-          placeholder="Buscar por nombre o tamaño..."
-          aria-label="Buscar servicios por nombre o variante"
-        />
-        <button
-          *ngIf="searchQuery()"
-          type="button"
-          class="search-clear"
-          (click)="limpiarBusqueda()"
-          aria-label="Limpiar búsqueda">
-          <mat-icon aria-hidden="true">close</mat-icon>
-        </button>
-      </div>
-
-      <label class="toggle-inactivos">
-        <input
-          type="checkbox"
-          [checked]="mostrarInactivos()"
-          (change)="onMostrarInactivosChange($event)"
-        />
-        <span class="sw-track" aria-hidden="true"></span>
-        <span>Mostrar inactivos</span>
-        <span class="inact-cnt" *ngIf="inactivosCount() > 0">{{ inactivosCount() }}</span>
-      </label>
-    </div>
-  </section>
-
-  <section
-    class="svc-grid"
-    *ngIf="loading()"
-    aria-busy="true"
-    aria-label="Cargando catálogo de servicios">
-    <div
-      class="sk-card"
-      *ngFor="let item of skeletonItems; trackBy: trackByIndex">
-    </div>
-  </section>
-
-  <section
-    class="state-card state-card--error"
-    *ngIf="!loading() && error() as errorMsg"
-    role="alert">
-    <span class="state-icon">
-      <mat-icon aria-hidden="true">cloud_off</mat-icon>
-    </span>
-    <h3>No se pudo cargar el catálogo</h3>
-    <p>{{ errorMsg }}</p>
-    <div class="state-actions">
-      <button type="button" class="btn-secondary" (click)="reload()">
-        <mat-icon aria-hidden="true">refresh</mat-icon>
-        <span>Reintentar</span>
-      </button>
-    </div>
-  </section>
-
-  <section
-    class="state-card"
-    *ngIf="!loading() && !error() && isCatalogoVacio()">
-    <span class="state-icon">
-      <mat-icon aria-hidden="true">local_laundry_service</mat-icon>
-    </span>
-    <h3>Tu catálogo de servicios está vacío</h3>
-    <p>
-      Crea tus servicios manualmente o carga el catálogo base sugerido con precios de referencia para comenzar.
-    </p>
-    <div class="state-actions">
       <button
         type="button"
         class="btn-primary"
-        [disabled]="saving() || seeding()"
-        (click)="abrirNuevoServicio()">
+        [disabled]="saving()"
+        (click)="abrirNuevoExtra()">
         <mat-icon aria-hidden="true">add</mat-icon>
-        <span>Nuevo servicio</span>
-      </button>
-      <button
-        type="button"
-        class="btn-secondary btn-secondary--hl"
-        [disabled]="seeding()"
-        (click)="cargarCatalogoBase()">
-        <mat-icon aria-hidden="true">playlist_add</mat-icon>
-        <span>Cargar catálogo base</span>
+        <span>Nuevo extra</span>
       </button>
     </div>
-  </section>
+  </header>
 
-  <section
-    class="state-card"
-    *ngIf="!loading() && !error() && !isCatalogoVacio() && servicioCards().length === 0">
-    <span class="state-icon">
-      <mat-icon aria-hidden="true">filter_alt_off</mat-icon>
-    </span>
-    <h3>Sin servicios con estos filtros</h3>
-    <p>
-      Ajusta la categoría, la búsqueda o activa "Mostrar inactivos" para ver otros servicios.
-    </p>
-    <div class="state-actions">
-      <button type="button" class="btn-secondary" (click)="limpiarFiltros()">
-        <mat-icon aria-hidden="true">filter_alt_off</mat-icon>
-        <span>Limpiar filtros</span>
-      </button>
+  <nav class="view-tabs" role="tablist" aria-label="Secciones del catálogo">
+    <button
+      type="button"
+      role="tab"
+      class="view-tab"
+      [class.active]="vistaActiva() === 'servicios'"
+      [attr.aria-selected]="vistaActiva() === 'servicios'"
+      (click)="setVista('servicios')">
+      <mat-icon aria-hidden="true">local_laundry_service</mat-icon>
+      <span>Servicios</span>
+      <span class="view-cnt">{{ servicios().length }}</span>
+    </button>
+    <button
+      type="button"
+      role="tab"
+      class="view-tab"
+      [class.active]="vistaActiva() === 'extras'"
+      [attr.aria-selected]="vistaActiva() === 'extras'"
+      (click)="setVista('extras')">
+      <mat-icon aria-hidden="true">auto_awesome</mat-icon>
+      <span>Extras y Adicionales</span>
+      <span class="view-cnt">{{ extras().length }}</span>
+    </button>
+  </nav>
+
+  <ng-container *ngIf="vistaActiva() === 'servicios'">
+    <section class="express-box" aria-label="Reglas de Servicio Express por categoría">
       <button
-        *ngIf="!mostrarInactivos() && inactivosCount() > 0"
         type="button"
-        class="btn-secondary btn-secondary--hl"
-        (click)="toggleMostrarInactivos(true)">
-        <mat-icon aria-hidden="true">visibility</mat-icon>
-        <span>Ver inactivos ({{ inactivosCount() }})</span>
-      </button>
-    </div>
-  </section>
-
-  <section
-    class="svc-grid"
-    *ngIf="!loading() && !error() && servicioCards().length > 0"
-    aria-label="Listado de servicios del catálogo">
-    <article
-      *ngFor="let card of servicioCards(); trackBy: trackByServicioCard"
-      class="svc-card"
-      [class.svc-card--inactive]="!card.servicio.activo"
-      [ngClass]="card.categoriaMeta.accentClass">
-      <header class="svc-card__top">
-        <span class="cat-pill">
-          <mat-icon aria-hidden="true">{{ card.categoriaMeta.icon }}</mat-icon>
-          <span>{{ card.categoriaMeta.shortLabel }}</span>
-        </span>
-
-        <span
-          class="status-pill"
-          [class.status-pill--active]="card.servicio.activo"
-          [class.status-pill--inactive]="!card.servicio.activo">
-          <mat-icon aria-hidden="true">
-            {{ card.servicio.activo ? 'check_circle' : 'pause_circle' }}
-          </mat-icon>
-          <span>{{ card.servicio.activo ? 'Activo' : 'Inactivo' }}</span>
-        </span>
-      </header>
-
-      <div class="svc-card__body">
-        <div class="svc-lead">
-          <span class="svc-icon">
-            <mat-icon aria-hidden="true">{{ card.icono }}</mat-icon>
+        class="express-box__hd"
+        [attr.aria-expanded]="expressPanelOpen()"
+        (click)="toggleExpressPanel()">
+        <span class="express-box__lead">
+          <span class="express-ico"><mat-icon aria-hidden="true">bolt</mat-icon></span>
+          <span>
+            <strong>Reglas de Servicio Express por categoría</strong>
+            <small>
+              {{
+                expressActivasCount() > 0
+                  ? expressActivasCount() + ' categoría(s) con Express activo · Puedes poner excepciones al editar cada servicio'
+                  : 'Define recargos base (ej. +$15/kg, +$30 cobijas) y configura excepciones por pieza'
+              }}
+            </small>
           </span>
+        </span>
+        <mat-icon aria-hidden="true">{{ expressPanelOpen() ? 'expand_less' : 'expand_more' }}</mat-icon>
+      </button>
 
-          <div class="svc-info">
-            <h3 class="svc-name">{{ card.servicio.nombre }}</h3>
-            <div class="svc-badges" *ngIf="card.varianteTexto || card.minimoKgLabel">
-              <span class="var-pill" *ngIf="card.varianteTexto">
-                {{ card.varianteTexto }}
-              </span>
-              <span class="min-pill" *ngIf="card.minimoKgLabel as minLbl">
-                <mat-icon aria-hidden="true">scale</mat-icon>
-                <span>{{ minLbl }}</span>
-              </span>
+      <div class="express-box__body" *ngIf="expressPanelOpen()">
+        <div class="express-grid">
+          <div
+            class="express-row"
+            *ngFor="let rule of expressDrafts(); trackBy: trackByExpressDraft"
+            [class.is-on]="rule.activo">
+            <label class="express-row__toggle">
+              <input
+                type="checkbox"
+                [checked]="rule.activo"
+                (change)="onExpressDraftToggle(rule.categoria, $event)" />
+              <span class="sw-track" aria-hidden="true"></span>
+              <mat-icon aria-hidden="true">{{ rule.icon }}</mat-icon>
+              <span>{{ rule.label }}</span>
+            </label>
+
+            <div class="express-row__amt">
+              <span class="amt-pre">+$</span>
+              <input
+                type="number"
+                min="0"
+                step="1"
+                inputmode="decimal"
+                [disabled]="!rule.activo"
+                [value]="rule.cargo_extra"
+                [attr.aria-label]="'Recargo Express para ' + rule.label"
+                (input)="onExpressDraftPrecio(rule.categoria, $event)" />
+              <span class="amt-unit">{{ rule.unitSuffix }}</span>
             </div>
           </div>
         </div>
 
-        <div class="svc-price-col">
-          <span class="svc-price">{{ card.formattedPrecio }}</span>
-          <span class="svc-unit">{{ card.unitSuffix }}</span>
+        <div class="express-box__ft">
+          <span class="express-tip">
+            Tip: Si una pieza específica no lleva Express o tiene otro costo, edítala y cambia su modo Express.
+          </span>
+          <button
+            type="button"
+            class="btn-primary btn-sm"
+            [disabled]="savingExpress()"
+            (click)="guardarReglasExpress()">
+            <mat-icon aria-hidden="true">save</mat-icon>
+            <span>{{ savingExpress() ? 'Guardando...' : 'Guardar reglas' }}</span>
+          </button>
         </div>
       </div>
+    </section>
 
-      <footer class="svc-card__actions">
+    <section class="filter-box" aria-label="Filtros del catálogo de servicios">
+      <div class="cat-tabs" role="tablist" aria-label="Filtrar por categoría">
+        <button
+          *ngFor="let tab of categoriaTabs(); trackBy: trackByCategoriaTab"
+          type="button"
+          role="tab"
+          class="cat-tab"
+          [class.active]="categoriaFiltro() === tab.key"
+          [attr.aria-selected]="categoriaFiltro() === tab.key"
+          (click)="setCategoriaFiltro(tab.key)">
+          <mat-icon aria-hidden="true">{{ tab.icon }}</mat-icon>
+          <span>{{ tab.label }}</span>
+          <span class="tab-cnt">{{ tab.count }}</span>
+        </button>
+      </div>
+
+      <div class="filter-row">
+        <div class="search-box">
+          <mat-icon aria-hidden="true">search</mat-icon>
+          <input
+            type="search"
+            class="search-input"
+            [value]="searchQuery()"
+            (input)="onSearchInputEvent($event)"
+            placeholder="Buscar por nombre o tamaño..."
+            aria-label="Buscar servicios por nombre o variante" />
+          <button
+            *ngIf="searchQuery()"
+            type="button"
+            class="search-clear"
+            (click)="limpiarBusqueda()"
+            aria-label="Limpiar búsqueda">
+            <mat-icon aria-hidden="true">close</mat-icon>
+          </button>
+        </div>
+
+        <label class="toggle-inactivos">
+          <input
+            type="checkbox"
+            [checked]="mostrarInactivos()"
+            (change)="onMostrarInactivosChange($event)" />
+          <span class="sw-track" aria-hidden="true"></span>
+          <span>Mostrar inactivos</span>
+          <span class="inact-cnt" *ngIf="inactivosCount() > 0">{{ inactivosCount() }}</span>
+        </label>
+      </div>
+    </section>
+
+    <section
+      class="svc-grid"
+      *ngIf="loading()"
+      aria-busy="true"
+      aria-label="Cargando catálogo de servicios">
+      <div
+        class="sk-card"
+        *ngFor="let item of skeletonItems; trackBy: trackByIndex">
+      </div>
+    </section>
+
+    <section
+      class="state-card state-card--error"
+      *ngIf="!loading() && error() as errorMsg"
+      role="alert">
+      <span class="state-icon">
+        <mat-icon aria-hidden="true">cloud_off</mat-icon>
+      </span>
+      <h3>No se pudo cargar el catálogo</h3>
+      <p>{{ errorMsg }}</p>
+      <div class="state-actions">
+        <button type="button" class="btn-secondary" (click)="reload()">
+          <mat-icon aria-hidden="true">refresh</mat-icon>
+          <span>Reintentar</span>
+        </button>
+      </div>
+    </section>
+
+    <section
+      class="state-card"
+      *ngIf="!loading() && !error() && isCatalogoVacio()">
+      <span class="state-icon">
+        <mat-icon aria-hidden="true">local_laundry_service</mat-icon>
+      </span>
+      <h3>Tu catálogo de servicios está vacío</h3>
+      <p>
+        Crea tus servicios manualmente o carga el catálogo base sugerido con precios de referencia para comenzar.
+      </p>
+      <div class="state-actions">
         <button
           type="button"
-          class="act-btn act-btn--toggle"
-          [class.is-activate]="!card.servicio.activo"
-          [disabled]="processingId() === card.servicio.id"
-          [attr.aria-label]="(card.servicio.activo ? 'Pausar ' : 'Activar ') + card.nombreCompleto"
-          (click)="toggleActivo(card.servicio)">
-          <mat-icon aria-hidden="true">
-            {{ card.servicio.activo ? 'pause_circle_outline' : 'play_circle_outline' }}
-          </mat-icon>
-          <span>{{ card.servicio.activo ? 'Pausar' : 'Activar' }}</span>
+          class="btn-primary"
+          [disabled]="saving() || seeding()"
+          (click)="abrirNuevoServicio()">
+          <mat-icon aria-hidden="true">add</mat-icon>
+          <span>Nuevo servicio</span>
         </button>
-
         <button
           type="button"
-          class="act-btn act-btn--edit"
-          [disabled]="processingId() === card.servicio.id"
-          [attr.aria-label]="'Editar ' + card.nombreCompleto"
-          (click)="abrirEditarServicio(card.servicio)">
-          <mat-icon aria-hidden="true">edit</mat-icon>
-          <span>Editar</span>
+          class="btn-secondary btn-secondary--hl"
+          [disabled]="seeding()"
+          (click)="cargarCatalogoBase()">
+          <mat-icon aria-hidden="true">playlist_add</mat-icon>
+          <span>Cargar catálogo base</span>
         </button>
+      </div>
+    </section>
 
+    <section
+      class="state-card"
+      *ngIf="!loading() && !error() && !isCatalogoVacio() && servicioCards().length === 0">
+      <span class="state-icon">
+        <mat-icon aria-hidden="true">filter_alt_off</mat-icon>
+      </span>
+      <h3>Sin servicios con estos filtros</h3>
+      <p>
+        Ajusta la categoría, la búsqueda o activa "Mostrar inactivos" para ver otros servicios.
+      </p>
+      <div class="state-actions">
+        <button type="button" class="btn-secondary" (click)="limpiarFiltros()">
+          <mat-icon aria-hidden="true">filter_alt_off</mat-icon>
+          <span>Limpiar filtros</span>
+        </button>
+        <button
+          *ngIf="!mostrarInactivos() && inactivosCount() > 0"
+          type="button"
+          class="btn-secondary btn-secondary--hl"
+          (click)="toggleMostrarInactivos(true)">
+          <mat-icon aria-hidden="true">visibility</mat-icon>
+          <span>Ver inactivos ({{ inactivosCount() }})</span>
+        </button>
+      </div>
+    </section>
+
+    <section
+      class="svc-grid"
+      *ngIf="!loading() && !error() && servicioCards().length > 0"
+      aria-label="Listado de servicios del catálogo">
+      <article
+        *ngFor="let card of servicioCards(); trackBy: trackByServicioCard"
+        class="svc-card"
+        [class.svc-card--inactive]="!card.servicio.activo"
+        [ngClass]="card.categoriaMeta.accentClass">
+        <header class="svc-card__top">
+          <span class="cat-pill">
+            <mat-icon aria-hidden="true">{{ card.categoriaMeta.icon }}</mat-icon>
+            <span>{{ card.categoriaMeta.shortLabel }}</span>
+          </span>
+
+          <span
+            class="status-pill"
+            [class.status-pill--active]="card.servicio.activo"
+            [class.status-pill--inactive]="!card.servicio.activo">
+            <mat-icon aria-hidden="true">
+              {{ card.servicio.activo ? 'check_circle' : 'pause_circle' }}
+            </mat-icon>
+            <span>{{ card.servicio.activo ? 'Activo' : 'Inactivo' }}</span>
+          </span>
+        </header>
+
+        <div class="svc-card__body">
+          <div class="svc-lead">
+            <span class="svc-icon">
+              <mat-icon aria-hidden="true">{{ card.icono }}</mat-icon>
+            </span>
+
+            <div class="svc-info">
+              <h3 class="svc-name">{{ card.servicio.nombre }}</h3>
+              <div class="svc-badges" *ngIf="card.varianteTexto || card.minimoKgLabel || card.expressBadgeLabel">
+                <span class="var-pill" *ngIf="card.varianteTexto">
+                  {{ card.varianteTexto }}
+                </span>
+                <span class="min-pill" *ngIf="card.minimoKgLabel as minLbl">
+                  <mat-icon aria-hidden="true">scale</mat-icon>
+                  <span>{{ minLbl }}</span>
+                </span>
+                <span
+                  class="exp-pill"
+                  *ngIf="card.expressBadgeLabel as expLbl"
+                  [class.exp-pill--custom]="card.expressBadgeTone === 'custom'"
+                  [class.exp-pill--off]="card.expressBadgeTone === 'off'">
+                  <mat-icon aria-hidden="true">
+                    {{ card.expressBadgeTone === 'off' ? 'block' : 'bolt' }}
+                  </mat-icon>
+                  <span>{{ expLbl }}</span>
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <div class="svc-price-col">
+            <span class="svc-price">{{ card.formattedPrecio }}</span>
+            <span class="svc-unit">{{ card.unitSuffix }}</span>
+          </div>
+        </div>
+
+        <footer class="svc-card__actions">
+          <button
+            type="button"
+            class="act-btn act-btn--toggle"
+            [class.is-activate]="!card.servicio.activo"
+            [disabled]="processingId() === card.servicio.id"
+            [attr.aria-label]="(card.servicio.activo ? 'Pausar ' : 'Activar ') + card.nombreCompleto"
+            (click)="toggleActivo(card.servicio)">
+            <mat-icon aria-hidden="true">
+              {{ card.servicio.activo ? 'pause_circle_outline' : 'play_circle_outline' }}
+            </mat-icon>
+            <span>{{ card.servicio.activo ? 'Pausar' : 'Activar' }}</span>
+          </button>
+
+          <button
+            type="button"
+            class="act-btn act-btn--edit"
+            [disabled]="processingId() === card.servicio.id"
+            [attr.aria-label]="'Editar ' + card.nombreCompleto"
+            (click)="abrirEditarServicio(card.servicio)">
+            <mat-icon aria-hidden="true">edit</mat-icon>
+            <span>Editar</span>
+          </button>
+
+          <button
+            type="button"
+            class="act-btn act-btn--del"
+            [disabled]="processingId() === card.servicio.id"
+            [attr.aria-label]="'Eliminar ' + card.nombreCompleto"
+            (click)="eliminarServicio(card.servicio)">
+            <mat-icon aria-hidden="true">delete_outline</mat-icon>
+          </button>
+        </footer>
+      </article>
+    </section>
+  </ng-container>
+
+  <ng-container *ngIf="vistaActiva() === 'extras'">
+    <section class="extras-info-banner">
+      <mat-icon aria-hidden="true">auto_awesome</mat-icon>
+      <p>
+        Gestiona servicios especiales como <strong>Perlas aromatizantes</strong>. Los extras con
+        <strong>Visible para clientes</strong> podrán activarse o quitarse desde la página de Rastreo mientras el pedido siga en estado <strong>Recibido</strong>.
+      </p>
+    </section>
+
+    <section class="svc-grid" *ngIf="loadingExtras()" aria-busy="true">
+      <div class="sk-card" *ngFor="let item of [1, 2]; trackBy: trackByIndex"></div>
+    </section>
+
+    <section class="state-card" *ngIf="!loadingExtras() && extrasOrdenados().length === 0">
+      <span class="state-icon state-icon--ext">
+        <mat-icon aria-hidden="true">auto_awesome</mat-icon>
+      </span>
+      <h3>Aún no tienes servicios extra</h3>
+      <p>Crea servicios adicionales (fijos por pedido o por kilogramo) o carga "Perlas aromatizantes" en un clic.</p>
+      <div class="state-actions">
+        <button type="button" class="btn-primary" (click)="abrirNuevoExtra()">
+          <mat-icon aria-hidden="true">add</mat-icon>
+          <span>Nuevo extra</span>
+        </button>
         <button
           type="button"
-          class="act-btn act-btn--del"
-          [disabled]="processingId() === card.servicio.id"
-          [attr.aria-label]="'Eliminar ' + card.nombreCompleto"
-          title="Eliminar servicio"
-          (click)="eliminarServicio(card.servicio)">
-          <mat-icon aria-hidden="true">delete_outline</mat-icon>
-          <span>Eliminar</span>
+          class="btn-secondary btn-secondary--hl"
+          [disabled]="seedingExtras()"
+          (click)="cargarExtrasSugeridos()">
+          <mat-icon aria-hidden="true">auto_awesome</mat-icon>
+          <span>Cargar Perlas aromatizantes</span>
         </button>
-      </footer>
-    </article>
-  </section>
+      </div>
+    </section>
+
+    <section
+      class="svc-grid"
+      *ngIf="!loadingExtras() && extrasOrdenados().length > 0"
+      aria-label="Listado de servicios extra">
+      <article
+        *ngFor="let extra of extrasOrdenados(); trackBy: trackByExtra"
+        class="extra-card"
+        [class.extra-card--inactive]="!extra.activo">
+        <header class="svc-card__top">
+          <span class="ext-type-pill">
+            <mat-icon aria-hidden="true">{{ extra.tipo_cobro === 'kg' ? 'scale' : 'receipt_long' }}</mat-icon>
+            <span>{{ extra.tipo_cobro === 'kg' ? 'Por kilogramo' : 'Fijo por pedido' }}</span>
+          </span>
+
+          <span
+            class="status-pill"
+            [class.status-pill--active]="extra.activo"
+            [class.status-pill--inactive]="!extra.activo">
+            <mat-icon aria-hidden="true">{{ extra.activo ? 'check_circle' : 'pause_circle' }}</mat-icon>
+            <span>{{ extra.activo ? 'Activo' : 'Pausado' }}</span>
+          </span>
+        </header>
+
+        <div class="svc-card__body">
+          <div class="svc-lead">
+            <span class="svc-icon svc-icon--ext">
+              <mat-icon aria-hidden="true">{{ extra.icono || 'auto_awesome' }}</mat-icon>
+            </span>
+            <div class="svc-info">
+              <h3 class="svc-name">{{ extra.nombre }}</h3>
+              <p class="ext-desc" *ngIf="extra.descripcion">{{ extra.descripcion }}</p>
+            </div>
+          </div>
+
+          <div class="svc-price-col">
+            <span class="svc-price">{{ formatExtraPrecio(extra) }}</span>
+            <span class="svc-unit">{{ extra.tipo_cobro === 'kg' ? '/kg' : '/pedido' }}</span>
+          </div>
+        </div>
+
+        <div class="ext-client-row">
+          <label class="client-sw">
+            <input
+              type="checkbox"
+              [checked]="extra.disponible_cliente"
+              [disabled]="processingExtraId() === extra.id"
+              (change)="toggleExtraDisponibleCliente(extra)" />
+            <span class="sw-track" aria-hidden="true"></span>
+            <span class="client-sw__txt">
+              <strong>Visible para clientes en Rastreo</strong>
+              <small>
+                {{
+                  extra.disponible_cliente
+                    ? 'El cliente puede activarlo/quitarlo antes de lavado'
+                    : 'Solo disponible para el personal en mostrador'
+                }}
+              </small>
+            </span>
+          </label>
+        </div>
+
+        <footer class="svc-card__actions">
+          <button
+            type="button"
+            class="act-btn act-btn--toggle"
+            [class.is-activate]="!extra.activo"
+            [disabled]="processingExtraId() === extra.id"
+            (click)="toggleExtraActivo(extra)">
+            <mat-icon aria-hidden="true">
+              {{ extra.activo ? 'pause_circle_outline' : 'play_circle_outline' }}
+            </mat-icon>
+            <span>{{ extra.activo ? 'Pausar' : 'Activar' }}</span>
+          </button>
+
+          <button
+            type="button"
+            class="act-btn act-btn--edit"
+            [disabled]="processingExtraId() === extra.id"
+            (click)="abrirEditarExtra(extra)">
+            <mat-icon aria-hidden="true">edit</mat-icon>
+            <span>Editar</span>
+          </button>
+
+          <button
+            type="button"
+            class="act-btn act-btn--del"
+            [disabled]="processingExtraId() === extra.id"
+            [attr.aria-label]="'Eliminar ' + extra.nombre"
+            (click)="eliminarExtra(extra)">
+            <mat-icon aria-hidden="true">delete_outline</mat-icon>
+          </button>
+        </footer>
+      </article>
+    </section>
+  </ng-container>
 </div>

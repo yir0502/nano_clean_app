@@ -19,6 +19,8 @@ import { MatIconModule } from '@angular/material/icon';
 
 import type {
   CategoriaServicio,
+  ExpressModoServicio,
+  ExpressReglaCategoria,
   ServicioCatalogo,
   ServicioCreatePayload,
   TipoCobroServicio,
@@ -35,6 +37,7 @@ import {
 export interface ServicioFormDialogData {
   servicio?: ServicioCatalogo | null;
   defaultCategoria?: CategoriaServicio;
+  expressReglas?: readonly ExpressReglaCategoria[];
 }
 
 interface ServicioFormControls {
@@ -47,6 +50,8 @@ interface ServicioFormControls {
   icono: FormControl<string>;
   orden: FormControl<number | null>;
   activo: FormControl<boolean>;
+  express_modo: FormControl<ExpressModoServicio>;
+  express_cargo: FormControl<number | null>;
 }
 
 function nonBlankValidator(control: AbstractControl): ValidationErrors | null {
@@ -224,6 +229,65 @@ function toFiniteOrNull(value: unknown): number | null {
             </label>
           </div>
 
+          <div class="field-block express-block">
+            <span class="field-label">Servicio Express (excepción por servicio)</span>
+            <div class="exp-seg-group" role="group" aria-label="Configuración Express">
+              <button
+                type="button"
+                class="exp-seg-btn"
+                [class.active]="selectedExpressModo() === 'heredar'"
+                [attr.aria-pressed]="selectedExpressModo() === 'heredar'"
+                (click)="selectExpressModo('heredar')">
+                Regla categoría
+              </button>
+              <button
+                type="button"
+                class="exp-seg-btn"
+                [class.active]="selectedExpressModo() === 'personalizado'"
+                [attr.aria-pressed]="selectedExpressModo() === 'personalizado'"
+                (click)="selectExpressModo('personalizado')">
+                Monto propio
+              </button>
+              <button
+                type="button"
+                class="exp-seg-btn"
+                [class.active]="selectedExpressModo() === 'no_aplica'"
+                [attr.aria-pressed]="selectedExpressModo() === 'no_aplica'"
+                (click)="selectExpressModo('no_aplica')">
+                Sin Express
+              </button>
+            </div>
+
+            <span class="field-hint" *ngIf="selectedExpressModo() === 'heredar'">
+              {{ reglaCategoriaHint() }}
+            </span>
+            <span class="field-hint" *ngIf="selectedExpressModo() === 'no_aplica'">
+              Este servicio no ofrecerá recargo Express en 1 toque aunque su categoría lo tenga activo.
+            </span>
+
+            <label class="field-block" *ngIf="selectedExpressModo() === 'personalizado'">
+              <span class="field-label">Recargo Express propio ($ MXN)</span>
+              <div class="num-wrap">
+                <span class="num-prefix">+$</span>
+                <input
+                  type="number"
+                  class="num-input"
+                  formControlName="express_cargo"
+                  min="0"
+                  step="0.5"
+                  inputmode="decimal"
+                  placeholder="30.00" />
+                <span class="num-suffix">{{ precioUnitSuffix() }}</span>
+              </div>
+              <span
+                class="field-err"
+                role="alert"
+                *ngIf="form.controls.express_cargo.touched && form.controls.express_cargo.hasError('min')">
+                El recargo Express no puede ser negativo.
+              </span>
+            </label>
+          </div>
+
           <div class="field-block">
             <span class="field-label">Ícono</span>
             <div class="icon-grid" role="group" aria-label="Seleccionar ícono">
@@ -327,6 +391,11 @@ function toFiniteOrNull(value: unknown): number | null {
     .seg-btn { height: 34px; padding: 0 6px; border: 0; border-radius: 8px; background: transparent; color: #475569; font-size: 12.5px; font-weight: 600; cursor: pointer; transition: .15s; }
     .seg-btn.active { background: #fff; color: var(--p); font-weight: 700; box-shadow: 0 1px 3px #0f172a1c; }
 
+    .express-block { padding: 10px; border-radius: 11px; border: 1px solid #fde68a; background: #fffbeb; }
+    .exp-seg-group { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 3px; padding: 3px; border-radius: 9px; background: #fef3c7; }
+    .exp-seg-btn { height: 32px; padding: 0 6px; border: 0; border-radius: 7px; background: transparent; color: #92400e; font-size: 11.5px; font-weight: 600; cursor: pointer; transition: .15s; }
+    .exp-seg-btn.active { background: #fff; color: #b45309; font-weight: 700; box-shadow: 0 1px 3px #92400e26; }
+
     .two-col { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
     .icon-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 5px; }
     .icon-opt { --iz: 18px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: 48px; padding: 4px 2px; border-radius: 9px; border: 1px solid var(--b2); background: #f8fafc; color: #475569; font-size: 10px; font-weight: 600; cursor: pointer; overflow: hidden; transition: .15s; }
@@ -380,6 +449,9 @@ export class ServicioFormDialogComponent {
   readonly selectedCategoria = signal<CategoriaServicio>(this.initialCategoria);
   readonly selectedTipoCobro = signal<TipoCobroServicio>(this.initialTipoCobro);
   readonly selectedIcono = signal<string>(this.initialIcono);
+  readonly selectedExpressModo = signal<ExpressModoServicio>(
+    this.servicioInicial?.express_modo ?? 'heredar'
+  );
 
   readonly variantesSugeridas = computed<readonly string[]>(
     () => VARIANTES_SUGERIDAS[this.selectedCategoria()]
@@ -388,6 +460,15 @@ export class ServicioFormDialogComponent {
   readonly precioUnitSuffix = computed<string>(() =>
     getTipoCobroUnitSuffix(this.selectedTipoCobro())
   );
+
+  readonly reglaCategoriaHint = computed<string>(() => {
+    const reglas = this.data?.expressReglas ?? [];
+    const regla = reglas.find((r) => r.categoria === this.selectedCategoria());
+    if (!regla || !regla.activo) {
+      return 'La regla de esta categoría está desactivada (sin recargo Express por defecto).';
+    }
+    return `Hereda la regla de categoría: +$${regla.cargo_extra}${this.precioUnitSuffix()}.`;
+  });
 
   readonly form = new FormGroup<ServicioFormControls>({
     categoria: new FormControl<CategoriaServicio>(this.initialCategoria, {
@@ -428,6 +509,16 @@ export class ServicioFormDialogComponent {
     activo: new FormControl<boolean>(this.servicioInicial?.activo ?? true, {
       nonNullable: true,
     }),
+    express_modo: new FormControl<ExpressModoServicio>(
+      this.servicioInicial?.express_modo ?? 'heredar',
+      { nonNullable: true }
+    ),
+    express_cargo: new FormControl<number | null>(
+      this.servicioInicial?.express_modo === 'personalizado'
+        ? toFiniteOrNull(this.servicioInicial.express_cargo)
+        : null,
+      { validators: [Validators.min(0)] }
+    ),
   });
 
   selectCategoria(cat: CategoriaServicio): void {
@@ -459,6 +550,14 @@ export class ServicioFormDialogComponent {
     this.selectedIcono.set(iconValue);
   }
 
+  selectExpressModo(modo: ExpressModoServicio): void {
+    this.form.controls.express_modo.setValue(modo);
+    this.selectedExpressModo.set(modo);
+    if (modo !== 'personalizado') {
+      this.form.controls.express_cargo.setValue(null);
+    }
+  }
+
   applyVarianteSugerida(variante: string): void {
     this.form.controls.variante.setValue(variante);
     this.form.controls.variante.markAsDirty();
@@ -486,6 +585,13 @@ export class ServicioFormDialogComponent {
     const varianteLimpia = raw.variante.trim();
     const iconoLimpio = raw.icono.trim() || getServicioCategoriaMeta(raw.categoria).icon;
 
+    const expressModo = raw.express_modo;
+    const expressCargoNum = toFiniteOrNull(raw.express_cargo);
+    const expressChanged =
+      expressModo !== 'heredar' ||
+      (this.servicioInicial?.express_modo !== undefined &&
+        this.servicioInicial.express_modo !== 'heredar');
+
     const payload: ServicioCreatePayload = {
       nombre: raw.nombre.trim(),
       variante: varianteLimpia || null,
@@ -499,6 +605,15 @@ export class ServicioFormDialogComponent {
       icono: iconoLimpio,
       orden: ordenNum !== null && ordenNum >= 0 ? Math.trunc(ordenNum) : 0,
       activo: raw.activo,
+      ...(expressChanged
+        ? {
+            express_modo: expressModo,
+            express_cargo:
+              expressModo === 'personalizado'
+                ? Math.round(Math.max(0, expressCargoNum ?? 0) * 100) / 100
+                : null,
+          }
+        : {}),
     };
 
     this.dialogRef.close(payload);

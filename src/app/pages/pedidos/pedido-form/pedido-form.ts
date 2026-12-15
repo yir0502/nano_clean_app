@@ -35,8 +35,10 @@ import {
   MetodoPago,
   Pedido,
   PedidoCreatePayload,
+  PedidoExtraAplicado,
   PedidoUpdatePayload,
   ServicioCatalogo,
+  ServicioExtraCatalogo,
   Sucursal,
 } from '../../../core/models';
 import { PedidoActionsService } from '../../../core/pedido-actions.service';
@@ -71,9 +73,12 @@ import {
   agruparServiciosPorNombre,
   buildResumenDescripcionItems,
   calcularCobroPorKilo,
+  calcularExtraPedido,
+  extraerKilosDeTexto,
   formatServicioItemDescripcion,
   formatServicioNombreCompleto,
   getTipoCobroUnitSuffix,
+  reconciliarDescripcionConExtras,
   sincronizarDescripcionConItems,
 } from '../servicios-catalogo.helpers';
 
@@ -217,6 +222,13 @@ export class PedidoFormComponent implements OnInit, OnDestroy {
   posExpanded = signal<boolean>(false);
 
   serviciosCatalogo = signal<ServicioCatalogo[]>([]);
+  serviciosExtras = signal<ServicioExtraCatalogo[]>([]);
+  extrasAplicados = signal<PedidoExtraAplicado[]>([]);
+  kilosBaseInicial = signal<number>(0);
+  kilosManualesAgregados = signal<number>(0);
+  descripcionSignal = signal<string>('');
+  expressKiloActivo = signal<boolean>(false);
+  expressUnidadActivo = signal<boolean>(false);
   categoriaActiva = signal<CategoriaServicio>('por_kilo');
   grupoSeleccionadoKey = signal<string | null>(null);
   servicioKiloSeleccionadoId = signal<string | null>(null);
@@ -224,6 +236,7 @@ export class PedidoFormComponent implements OnInit, OnDestroy {
   itemsSeleccionados = signal<ServicioSeleccionadoItem[]>([]);
   private ultimoResumenCatalogo = '';
   private kiloItemSeq = 0;
+  private teniaExtrasIniciales = false;
 
   estadoActual = signal<Pedido['estado']>('recibido');
   sucursalSeleccionada = signal<string>('');
@@ -317,12 +330,33 @@ export class PedidoFormComponent implements OnInit, OnDestroy {
     if (!servicio) {
       return calcularCobroPorKilo(0, 0, null);
     }
+    const basePrecio = Number(servicio.precio) || 0;
+    const extraExpress =
+      this.expressKiloActivo() && Boolean(servicio.express_habilitado)
+        ? Math.max(0, Number(servicio.express_extra) || 0)
+        : 0;
     return calcularCobroPorKilo(
       this.kilosCatalogo(),
-      Number(servicio.precio) || 0,
+      round2(basePrecio + extraExpress),
       servicio.minimo_kg
     );
   });
+  categoriaActivaTieneExpress = computed<boolean>(() =>
+    this.serviciosDeCategoriaActiva().some((s) => Boolean(s.express_habilitado))
+  );
+  kilosEfectivosPedido = computed<number>(() => {
+    const kgItems = this.itemsSeleccionados()
+      .filter((i) => i.tipoCobro === 'kg')
+      .reduce((acc, i) => acc + i.cantidad, 0);
+    const acum = round2(this.kilosBaseInicial() + kgItems + this.kilosManualesAgregados());
+    if (acum > 0) {
+      return acum;
+    }
+    return extraerKilosDeTexto(this.descripcionSignal());
+  });
+  subtotalExtrasAplicados = computed<number>(() =>
+    round2(this.extrasAplicados().reduce((acc, e) => acc + (Number(e.monto) || 0), 0))
+  );
   totalItemsSeleccionados = computed<number>(() =>
     this.itemsSeleccionados().reduce(
       (acc, item) => acc + (item.tipoCobro === 'kg' ? 1 : item.cantidad),
@@ -470,6 +504,10 @@ export class PedidoFormComponent implements OnInit, OnDestroy {
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe((val) => this.estadoActual.set(val));
 
+    this.form.controls.descripcion.valueChanges
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe((val) => this.descripcionSignal.set(val || ''));
+
     this.form.controls.sucursal_id.valueChanges
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe((val) => {
@@ -507,6 +545,7 @@ export class PedidoFormComponent implements OnInit, OnDestroy {
       this.loadSucursales(),
       this.loadCategoriasIngreso(),
       this.loadServiciosCatalogo(),
+      this.loadServiciosExtras(),
     ]);
 
     const id = this.route.snapshot.paramMap.get('id');
@@ -629,6 +668,8 @@ export class PedidoFormComponent implements OnInit, OnDestroy {
       this.form.patchValue({ monto_total: Math.round((totalActual + subtotalKg) * 100) / 100 });
     }
 
+    this.kilosManualesAgregados.update((prev) => round2(prev + kg));
+    this.recalcularExtrasPorKg();
     this.kilosCaptura.set(null);
   }
 
@@ -658,6 +699,7 @@ export class PedidoFormComponent implements OnInit, OnDestroy {
 
   seleccionarCategoria(categoria: CategoriaServicio): void {
     this.categoriaActiva.set(categoria);
+    this.expressUnidadActivo.set(false);
     const grupos = this.gruposDeCategoriaActiva();
     this.grupoSeleccionadoKey.set(
       grupos.length === 1 && grupos[0].tieneVariantes ? grupos[0].key : null
@@ -666,6 +708,9 @@ export class PedidoFormComponent implements OnInit, OnDestroy {
 
   seleccionarServicioKilo(servicio: ServicioCatalogo): void {
     this.servicioKiloSeleccionadoId.set(servicio.id);
+    if (!servicio.express_habilitado) {
+      this.expressKiloActivo.set(false);
+    }
     if (this.kilosCatalogo() <= 0) {
       const minimo =
         typeof servicio.minimo_kg === 'number' && servicio.minimo_kg > 0
@@ -673,6 +718,23 @@ export class PedidoFormComponent implements OnInit, OnDestroy {
           : DEFAULT_KILOS_CATALOGO;
       this.kilosCatalogo.set(minimo);
     }
+  }
+
+  toggleExpressKilo(): void {
+    const srv = this.servicioKiloSeleccionado();
+    if (!srv?.express_habilitado) {
+      this.expressKiloActivo.set(false);
+      return;
+    }
+    this.expressKiloActivo.update((v) => !v);
+  }
+
+  toggleExpressUnidad(): void {
+    if (!this.categoriaActivaTieneExpress()) {
+      this.expressUnidadActivo.set(false);
+      return;
+    }
+    this.expressUnidadActivo.update((v) => !v);
   }
 
   ajustarKilosCatalogo(delta: number): void {
@@ -705,17 +767,28 @@ export class PedidoFormComponent implements OnInit, OnDestroy {
     }
 
     this.kiloItemSeq += 1;
+    const permiteExpress = Boolean(servicio.express_habilitado);
+    const expressExtraDisp = Math.max(0, Number(servicio.express_extra) || 0);
+    const esExpress = this.expressKiloActivo() && permiteExpress;
+    const precioBase = Number(servicio.precio) || 0;
+    const cargoExpress = esExpress ? expressExtraDisp : 0;
+
     const nuevoItem: ServicioSeleccionadoItem = {
       key: `kg-${servicio.id}-${this.kiloItemSeq}`,
       servicioId: servicio.id,
       nombre: servicio.nombre,
       variante: servicio.variante,
       tipoCobro: 'kg',
-      precioUnitario: Number(servicio.precio) || 0,
+      precioUnitario: round2(precioBase + cargoExpress),
       minimoKg: cobro.minimoKg,
       cantidad: cobro.kilosCapturados,
       subtotal: cobro.subtotal,
       aplicoMinimo: cobro.aplicoMinimo,
+      esExpress,
+      cargoExpress,
+      precioBase,
+      permiteExpress,
+      expressExtraDisponible: expressExtraDisp,
     };
 
     this.aplicarCambioItems([...this.itemsSeleccionados(), nuevoItem]);
@@ -731,9 +804,15 @@ export class PedidoFormComponent implements OnInit, OnDestroy {
 
   incrementarServicioUnidad(servicio: ServicioCatalogo): void {
     const items = this.itemsSeleccionados();
-    const precio = Number(servicio.precio) || 0;
+    const permiteExpress = Boolean(servicio.express_habilitado);
+    const expressExtraDisp = Math.max(0, Number(servicio.express_extra) || 0);
+    const esExpress = this.expressUnidadActivo() && permiteExpress;
+    const precioBase = Number(servicio.precio) || 0;
+    const cargoExpress = esExpress ? expressExtraDisp : 0;
+    const precio = round2(precioBase + cargoExpress);
+    const targetKey = esExpress ? `${servicio.id}::express` : servicio.id;
     const existenteIdx = items.findIndex(
-      (item) => item.key === servicio.id && item.tipoCobro !== 'kg'
+      (item) => item.key === targetKey && item.tipoCobro !== 'kg'
     );
 
     if (existenteIdx >= 0) {
@@ -749,7 +828,7 @@ export class PedidoFormComponent implements OnInit, OnDestroy {
     }
 
     const nuevoItem: ServicioSeleccionadoItem = {
-      key: servicio.id,
+      key: targetKey,
       servicioId: servicio.id,
       nombre: servicio.nombre,
       variante: servicio.variante,
@@ -759,8 +838,71 @@ export class PedidoFormComponent implements OnInit, OnDestroy {
       cantidad: 1,
       subtotal: round2(precio),
       aplicoMinimo: false,
+      esExpress,
+      cargoExpress,
+      precioBase,
+      permiteExpress,
+      expressExtraDisponible: expressExtraDisp,
     };
     this.aplicarCambioItems([...items, nuevoItem]);
+  }
+
+  toggleExpressItem(key: string): void {
+    const items = this.itemsSeleccionados();
+    const idx = items.findIndex((item) => item.key === key);
+    if (idx < 0) return;
+
+    const actual = items[idx];
+    if (!actual.permiteExpress) return;
+
+    const nextExpress = !actual.esExpress;
+    const base = actual.precioBase ?? Math.max(0, actual.precioUnitario - (actual.cargoExpress ?? 0));
+    const cargo = nextExpress ? (actual.expressExtraDisponible ?? 0) : 0;
+    const nextUnit = round2(base + cargo);
+
+    if (actual.tipoCobro === 'kg') {
+      const cobro = calcularCobroPorKilo(actual.cantidad, nextUnit, actual.minimoKg);
+      const actualizado: ServicioSeleccionadoItem = {
+        ...actual,
+        esExpress: nextExpress,
+        cargoExpress: cargo,
+        precioBase: base,
+        precioUnitario: nextUnit,
+        subtotal: cobro.subtotal,
+        aplicoMinimo: cobro.aplicoMinimo,
+      };
+      this.aplicarCambioItems(items.map((it, i) => (i === idx ? actualizado : it)));
+      return;
+    }
+
+    const targetKey = nextExpress ? `${actual.servicioId}::express` : actual.servicioId;
+    const mergeIdx = items.findIndex((it, i) => i !== idx && it.key === targetKey);
+    if (mergeIdx >= 0) {
+      const target = items[mergeIdx];
+      const nuevaCant = target.cantidad + actual.cantidad;
+      const merged: ServicioSeleccionadoItem = {
+        ...target,
+        cantidad: nuevaCant,
+        subtotal: round2(nuevaCant * target.precioUnitario),
+      };
+      this.aplicarCambioItems(
+        items
+          .map((it, i) => (i === mergeIdx ? merged : it))
+          .filter((_, i) => i !== idx)
+      );
+      return;
+    }
+
+    const actualizado: ServicioSeleccionadoItem = {
+      ...actual,
+      key: targetKey,
+      esExpress: nextExpress,
+      cargoExpress: cargo,
+      precioBase: base,
+      precioUnitario: nextUnit,
+      subtotal: round2(actual.cantidad * nextUnit),
+    };
+    this.aplicarCambioItems(items.map((it, i) => (i === idx ? actualizado : it)));
   }
 
   incrementarItemSeleccionado(key: string): void {
@@ -779,28 +921,41 @@ export class PedidoFormComponent implements OnInit, OnDestroy {
     this.aplicarCambioItems(items.map((item, i) => (i === idx ? actualizado : item)));
   }
 
-  decrementarServicioUnidad(servicioId: string): void {
+  decrementarItemSeleccionado(key: string): void {
     const items = this.itemsSeleccionados();
-    const existenteIdx = items.findIndex(
-      (item) => item.servicioId === servicioId && item.tipoCobro !== 'kg'
-    );
-    if (existenteIdx < 0) {
+    const idx = items.findIndex((item) => item.key === key && item.tipoCobro !== 'kg');
+    if (idx < 0) {
       return;
     }
-
-    const actual = items[existenteIdx];
+    const actual = items[idx];
     if (actual.cantidad <= 1) {
-      this.aplicarCambioItems(items.filter((_, idx) => idx !== existenteIdx));
+      this.aplicarCambioItems(items.filter((_, i) => i !== idx));
       return;
     }
-
     const nuevaCantidad = actual.cantidad - 1;
     const actualizado: ServicioSeleccionadoItem = {
       ...actual,
       cantidad: nuevaCantidad,
       subtotal: round2(nuevaCantidad * actual.precioUnitario),
     };
-    this.aplicarCambioItems(items.map((item, idx) => (idx === existenteIdx ? actualizado : item)));
+    this.aplicarCambioItems(items.map((item, i) => (i === idx ? actualizado : item)));
+  }
+
+  decrementarServicioUnidad(servicioId: string): void {
+    const items = this.itemsSeleccionados();
+    const preferKey = this.expressUnidadActivo() ? `${servicioId}::express` : servicioId;
+    let existenteIdx = items.findIndex(
+      (item) => item.key === preferKey && item.tipoCobro !== 'kg'
+    );
+    if (existenteIdx < 0) {
+      existenteIdx = items.findIndex(
+        (item) => item.servicioId === servicioId && item.tipoCobro !== 'kg'
+      );
+    }
+    if (existenteIdx < 0) {
+      return;
+    }
+    this.decrementarItemSeleccionado(items[existenteIdx].key);
   }
 
   quitarItemSeleccionado(key: string): void {
@@ -812,10 +967,9 @@ export class PedidoFormComponent implements OnInit, OnDestroy {
   }
 
   getCantidadServicio(servicioId: string): number {
-    const found = this.itemsSeleccionados().find(
-      (item) => item.servicioId === servicioId && item.tipoCobro !== 'kg'
-    );
-    return found ? found.cantidad : 0;
+    return this.itemsSeleccionados()
+      .filter((item) => item.servicioId === servicioId && item.tipoCobro !== 'kg')
+      .reduce((acc, item) => acc + item.cantidad, 0);
   }
 
   getCantidadGrupo(grupo: ServicioGrupo): number {
@@ -1057,6 +1211,81 @@ export class PedidoFormComponent implements OnInit, OnDestroy {
     }
   }
 
+  async loadServiciosExtras(): Promise<void> {
+    if (typeof this.api.listServiciosExtras !== 'function') {
+      return;
+    }
+    try {
+      const lista = await this.api.listServiciosExtras({ activo: 1 }, { silentError: true });
+      const activos = Array.isArray(lista) ? lista.filter((e) => e.activo !== false) : [];
+      this.serviciosExtras.set(activos);
+    } catch {
+      this.serviciosExtras.set([]);
+    }
+  }
+
+  isExtraAplicado(extraId: string): boolean {
+    return this.extrasAplicados().some((e) => e.id === extraId);
+  }
+
+  getExtraAplicado(extraId: string): PedidoExtraAplicado | null {
+    return this.extrasAplicados().find((e) => e.id === extraId) ?? null;
+  }
+
+  getExtraPreviewMonto(extra: ServicioExtraCatalogo): { aplicable: boolean; monto: number; cantidadKg: number | null } {
+    const aplicado = this.getExtraAplicado(extra.id);
+    if (aplicado) {
+      return {
+        aplicable: true,
+        monto: aplicado.monto,
+        cantidadKg: aplicado.cantidad_kg ?? null,
+      };
+    }
+    return calcularExtraPedido(extra, this.kilosEfectivosPedido());
+  }
+
+  toggleExtraPedido(extra: ServicioExtraCatalogo): void {
+    const actuales = this.extrasAplicados();
+    const existente = actuales.find((e) => e.id === extra.id);
+
+    if (existente) {
+      const nuevos = actuales.filter((e) => e.id !== extra.id);
+      this.aplicarCambioExtras(actuales, nuevos);
+      return;
+    }
+
+    const calc = calcularExtraPedido(extra, this.kilosEfectivosPedido());
+    if (!calc.aplicable) {
+      this.snack.open(
+        `Agrega primero los kilos del pedido para calcular "${extra.nombre}" por kilogramo.`,
+        'OK',
+        { duration: 3000 }
+      );
+      return;
+    }
+
+    const nuevo: PedidoExtraAplicado = {
+      id: extra.id,
+      nombre: extra.nombre,
+      tipo_cobro: extra.tipo_cobro,
+      precio_unitario: Number(extra.precio) || 0,
+      cantidad_kg: calc.cantidadKg,
+      monto: calc.monto,
+      origen: 'admin',
+      agregado_at: new Date().toISOString(),
+    };
+    this.aplicarCambioExtras(actuales, [...actuales, nuevo]);
+  }
+
+  quitarExtraAplicadoPorId(extraId: string): void {
+    const actuales = this.extrasAplicados();
+    if (!actuales.some((e) => e.id === extraId)) return;
+    this.aplicarCambioExtras(
+      actuales,
+      actuales.filter((e) => e.id !== extraId)
+    );
+  }
+
   seleccionarCategoriaIngreso(id: string): void {
     this.categoriaIngresoId.set(id);
     this.mostrarSelectorCategoria.set(false);
@@ -1079,6 +1308,12 @@ export class PedidoFormComponent implements OnInit, OnDestroy {
       const descuentoVal = Number(pedido.descuento_aplicado) || 0;
       this.montoPagadoInicial.set(Math.max(0, totalVal - descuentoVal - pendienteVal));
       this.descuentoInicial.set(descuentoVal);
+
+      const kilosInicial = Number(pedido.kilos_base) || 0;
+      const extrasInicial = Array.isArray(pedido.extras_aplicados) ? pedido.extras_aplicados : [];
+      this.kilosBaseInicial.set(kilosInicial);
+      this.extrasAplicados.set(extrasInicial);
+      this.teniaExtrasIniciales = extrasInicial.length > 0;
 
       const evidencias = await this.api.listEvidencias(id);
       const fechaLocal =
@@ -1236,6 +1471,9 @@ export class PedidoFormComponent implements OnInit, OnDestroy {
       let resultadoPedido: Pedido;
 
       const currentPedidoId = this.pedidoId();
+      const kilosGuardar = this.kilosEfectivosPedido();
+      const extrasGuardar = this.extrasAplicados();
+
       if (this.isEdit() && currentPedidoId) {
         const updatePayload: PedidoUpdatePayload = {
           descripcion: v.descripcion || '',
@@ -1244,6 +1482,10 @@ export class PedidoFormComponent implements OnInit, OnDestroy {
           saldo_pendiente: saldoPend,
           fecha_entrega_estimada: fechaEntregaIso,
           estado: v.estado || 'recibido',
+          ...(kilosGuardar > 0 ? { kilos_base: kilosGuardar } : {}),
+          ...(extrasGuardar.length > 0 || this.teniaExtrasIniciales
+            ? { extras_aplicados: extrasGuardar }
+            : {}),
         };
         if (montoCobradoEntrega > 0) {
           updatePayload.monto_cobrado = montoCobradoEntrega;
@@ -1266,6 +1508,8 @@ export class PedidoFormComponent implements OnInit, OnDestroy {
           ...(anticipo > 0 && this.categoriaIngresoId()
             ? { categoria_ingreso_id: this.categoriaIngresoId() }
             : {}),
+          ...(kilosGuardar > 0 ? { kilos_base: kilosGuardar } : {}),
+          ...(extrasGuardar.length > 0 ? { extras_aplicados: extrasGuardar } : {}),
         };
         resultadoPedido = await this.api.createPedido(createPayload);
       }
@@ -1397,6 +1641,7 @@ export class PedidoFormComponent implements OnInit, OnDestroy {
     this.fechaEntrega.set(formatLocalDateFromInput(v.fecha_entrega_estimada));
     this.estadoActual.set(v.estado || 'recibido');
     this.sucursalSeleccionada.set(v.sucursal_id || '');
+    this.descripcionSignal.set(v.descripcion || '');
     this.formInvalid.set(this.form.invalid);
   }
 
@@ -1463,6 +1708,57 @@ export class PedidoFormComponent implements OnInit, OnDestroy {
       });
     } else {
       this.form.patchValue({ descripcion: nuevaDesc });
+    }
+
+    this.recalcularExtrasPorKg();
+  }
+
+  private aplicarCambioExtras(
+    actuales: readonly PedidoExtraAplicado[],
+    nuevos: PedidoExtraAplicado[]
+  ): void {
+    const subtotalPrev = round2(actuales.reduce((acc, e) => acc + (Number(e.monto) || 0), 0));
+    const subtotalNext = round2(nuevos.reduce((acc, e) => acc + (Number(e.monto) || 0), 0));
+    const delta = round2(subtotalNext - subtotalPrev);
+
+    this.extrasAplicados.set(nuevos);
+    const nuevaDesc = reconciliarDescripcionConExtras(
+      this.form.controls.descripcion.value || '',
+      actuales,
+      nuevos
+    );
+
+    if (delta !== 0) {
+      const montoActual = Number(this.form.controls.monto_total.value) || 0;
+      const nuevoMonto = Math.max(0, round2(montoActual + delta));
+      this.form.patchValue({ descripcion: nuevaDesc, monto_total: nuevoMonto });
+    } else {
+      this.form.patchValue({ descripcion: nuevaDesc });
+    }
+  }
+
+  private recalcularExtrasPorKg(): void {
+    const actuales = this.extrasAplicados();
+    if (!actuales.some((e) => e.tipo_cobro === 'kg')) {
+      return;
+    }
+    const kg = this.kilosEfectivosPedido();
+    if (kg <= 0) {
+      return;
+    }
+    let cambio = false;
+    const recalculados = actuales.map((extra) => {
+      if (extra.tipo_cobro !== 'kg') return extra;
+      if (extra.cantidad_kg === kg) return extra;
+      cambio = true;
+      return {
+        ...extra,
+        cantidad_kg: kg,
+        monto: round2(extra.precio_unitario * kg),
+      };
+    });
+    if (cambio) {
+      this.aplicarCambioExtras(actuales, recalculados);
     }
   }
 

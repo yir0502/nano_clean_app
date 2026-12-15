@@ -8,6 +8,8 @@ import {
   Cliente,
   ClienteHistorialResponse,
   ClientStatsResponse,
+  ExpressReglaCategoria,
+  ExpressReglaPayload,
   Movimiento,
   MovimientosQueryParams,
   PaginatedResponse,
@@ -17,9 +19,13 @@ import {
   PedidosPaginadosQueryParams,
   PedidosPaginadosResponse,
   PedidoUpdatePayload,
+  SeedExtrasResponse,
   SeedServiciosResponse,
   ServicioCatalogo,
   ServicioCreatePayload,
+  ServicioExtraCatalogo,
+  ServicioExtraCreatePayload,
+  ServicioExtraUpdatePayload,
   ServicioUpdatePayload,
   Sucursal,
   SucursalRepartoConfig,
@@ -62,6 +68,7 @@ export class ApiClientService {
   private cacheCategorias = new Map<string, Categoria[]>();
   private cacheSucursales = new Map<string, Sucursal[]>();
   private cacheServicios = new Map<string, ServicioCatalogo[]>();
+  private cacheServiciosExtras = new Map<string, ServicioExtraCatalogo[]>();
 
   private toHttpParams(params?: Record<string, unknown>): HttpParams {
     let httpParams = new HttpParams();
@@ -303,6 +310,86 @@ export class ApiClientService {
     return res;
   }
 
+  listExpressReglas(options?: { silentError?: boolean }): Promise<ExpressReglaCategoria[]> {
+    return this.get<ExpressReglaCategoria[]>(
+      '/servicios/express-reglas',
+      { org_id: this.auth.orgId },
+      { silentError: options?.silentError }
+    );
+  }
+
+  async saveExpressReglas(reglas: ExpressReglaPayload[]): Promise<ExpressReglaCategoria[]> {
+    const res = await this.put<ExpressReglaCategoria[]>('/servicios/express-reglas', { reglas });
+    this.cacheServicios.clear();
+    return res;
+  }
+
+  async listServiciosExtras(
+    params?: { activo?: number | boolean; disponible_cliente?: number | boolean },
+    options?: { silentError?: boolean; forceRefresh?: boolean }
+  ): Promise<ServicioExtraCatalogo[]> {
+    const orgId = this.auth.orgId ?? '';
+    const query: Record<string, unknown> = { org_id: orgId };
+    if (params?.activo !== undefined) {
+      query['activo'] =
+        typeof params.activo === 'boolean' ? (params.activo ? '1' : '0') : String(params.activo);
+    }
+    if (params?.disponible_cliente !== undefined) {
+      query['disponible_cliente'] =
+        typeof params.disponible_cliente === 'boolean'
+          ? params.disponible_cliente
+            ? '1'
+            : '0'
+          : String(params.disponible_cliente);
+    }
+    const cacheKey = JSON.stringify({
+      orgId,
+      activo: query['activo'] ?? null,
+      disponible_cliente: query['disponible_cliente'] ?? null,
+    });
+    if (!options?.forceRefresh) {
+      const cached = this.cacheServiciosExtras.get(cacheKey);
+      if (cached) return cached;
+    }
+    const res = await this.get<ServicioExtraCatalogo[]>('/servicios/extras', query, {
+      silentError: options?.silentError,
+    });
+    this.cacheServiciosExtras.set(cacheKey, res);
+    return res;
+  }
+
+  async createServicioExtra(payload: ServicioExtraCreatePayload): Promise<ServicioExtraCatalogo> {
+    const res = await this.post<ServicioExtraCatalogo>('/servicios/extras', payload);
+    this.cacheServiciosExtras.clear();
+    return res;
+  }
+
+  async updateServicioExtra(
+    id: string,
+    payload: ServicioExtraUpdatePayload
+  ): Promise<ServicioExtraCatalogo> {
+    const res = await this.put<ServicioExtraCatalogo>(
+      `/servicios/extras/${encodeURIComponent(id)}`,
+      payload
+    );
+    this.cacheServiciosExtras.clear();
+    return res;
+  }
+
+  async deleteServicioExtra(id: string): Promise<{ ok: boolean }> {
+    const res = await this.deleteGeneric<{ ok: boolean }>(
+      `/servicios/extras/${encodeURIComponent(id)}`
+    );
+    this.cacheServiciosExtras.clear();
+    return res;
+  }
+
+  async seedServiciosExtras(): Promise<SeedExtrasResponse> {
+    const res = await this.post<SeedExtrasResponse>('/servicios/extras/seed', {});
+    this.cacheServiciosExtras.clear();
+    return res;
+  }
+
   listClientes(params?: ClientesQueryParams): Promise<PaginatedResponse<Cliente>> {
     const p: Record<string, unknown> = { org_id: this.auth.orgId, ...params };
     return this.get<PaginatedResponse<Cliente>>('/clientes', p);
@@ -470,5 +557,30 @@ export class ApiClientService {
         if (!r.ok) throw new Error(data.error || 'Error al canjear');
         return data;
       });
+  }
+
+  toggleExtraPedidoPublico<T = unknown>(
+    orgId: string | null | undefined,
+    folio: string,
+    extraId: string,
+    habilitado: boolean
+  ): Promise<{ ok: boolean; mensaje: string; detalle: T }> {
+    const cleanOrg = (orgId || '').trim();
+    const cleanFolio = (folio || '').trim();
+    const path = cleanOrg ? `/rastreo/${cleanOrg}/${cleanFolio}/extras` : `/rastreo/${cleanFolio}/extras`;
+    return fetch(`${this.base}${path}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ extra_id: extraId, habilitado }),
+    }).then(async (r) => {
+      const data = (await r.json()) as {
+        ok: boolean;
+        mensaje: string;
+        detalle: T;
+        error?: string;
+      };
+      if (!r.ok) throw new Error(data.error || 'No se pudo actualizar el servicio extra');
+      return data;
+    });
   }
 }

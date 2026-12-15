@@ -20,6 +20,7 @@ import type {
   PedidoEvidencia,
   PedidoUpdatePayload,
   ServicioCatalogo,
+  ServicioExtraCatalogo,
   Sucursal,
 } from '../../../core/models';
 import { PedidoActionsService } from '../../../core/pedido-actions.service';
@@ -38,7 +39,7 @@ const STORAGE_TARIFA_KG = 'nc_tarifa_kg';
 const TEST_IMG = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
 
 type ApiKeys =
-  | 'listSucursales' | 'listCategorias' | 'listServicios' | 'listClientes' | 'getCliente'
+  | 'listSucursales' | 'listCategorias' | 'listServicios' | 'listServiciosExtras' | 'listClientes' | 'getCliente'
   | 'createCliente' | 'updateCliente' | 'getPedido' | 'createPedido'
   | 'updatePedido' | 'listEvidencias' | 'uploadEvidencia' | 'deleteEvidencia';
 
@@ -54,7 +55,7 @@ interface SnackBarStub { open: jasmine.Spy<(message: string, action?: string, co
 interface TicketPrintStub { autoPrintEnabled: boolean; imprimirTicket: jasmine.Spy<(p: ImprimirTicketArg) => Promise<void>>; }
 interface SetupOptions {
   routeId?: string; sucursales?: Sucursal[]; categorias?: Categoria[];
-  servicios?: ServicioCatalogo[]; serviciosError?: Error;
+  servicios?: ServicioCatalogo[]; serviciosError?: Error; extras?: ServicioExtraCatalogo[];
   pedido?: Pedido; cliente?: Cliente; evidencias?: PedidoEvidencia[]; autoPrintEnabled?: boolean;
 }
 
@@ -198,13 +199,14 @@ describe('PedidoFormComponent', () => {
     const sucursales = options.sucursales ?? makeSucursales(3);
     const categorias = options.categorias ?? makeCategorias();
     const servicios = options.servicios ?? [];
+    const extras = options.extras ?? [];
     const serviciosError = options.serviciosError;
     const basePedido = options.pedido ?? makePedido();
     const baseCliente = options.cliente ?? makeCliente();
     const baseEvidencias = options.evidencias ?? [];
 
     apiStub = jasmine.createSpyObj<Pick<ApiClientService, ApiKeys>>('ApiClientService', [
-      'listSucursales', 'listCategorias', 'listServicios', 'listClientes', 'getCliente',
+      'listSucursales', 'listCategorias', 'listServicios', 'listServiciosExtras', 'listClientes', 'getCliente',
       'createCliente', 'updateCliente', 'getPedido', 'createPedido',
       'updatePedido', 'listEvidencias', 'uploadEvidencia', 'deleteEvidencia',
     ]);
@@ -213,6 +215,7 @@ describe('PedidoFormComponent', () => {
     apiStub.listServicios.and.callFake(() =>
       serviciosError ? Promise.reject(serviciosError) : Promise.resolve(servicios)
     );
+    apiStub.listServiciosExtras.and.callFake(() => Promise.resolve(extras));
     apiStub.listClientes.and.callFake(() => Promise.resolve({ data: [], count: 0 }));
     apiStub.getCliente.and.callFake(() => Promise.resolve(baseCliente));
     apiStub.getPedido.and.callFake(() => Promise.resolve(basePedido));
@@ -1023,6 +1026,69 @@ describe('PedidoFormComponent', () => {
       tap(findBtn(host, '.chip-btn', 'Cobertor'));
       expect(component.form.controls.descripcion.value).toBe('Cobertor');
       expect(snackStub.open).not.toHaveBeenCalled();
+    });
+
+    it('aplica recargo Express por kg (+$15) y solo en piezas elegibles (+$30), y gestiona Servicios Extra (fijo y por kg)', async () => {
+      const serviciosConExpress: ServicioCatalogo[] = [
+        {
+          id: 'srv-kg-1', org_id: 'org-1', nombre: 'Lavado normal', variante: null,
+          categoria: 'por_kilo', tipo_cobro: 'kg', precio: 22, minimo_kg: 3,
+          icono: 'local_laundry_service', orden: 1, activo: true,
+          express_modo: 'heredar', express_habilitado: true, express_extra: 15,
+        },
+        {
+          id: 'srv-cob-si', org_id: 'org-1', nombre: 'Cobija ligera', variante: null,
+          categoria: 'cobijas', tipo_cobro: 'pieza', precio: 80, minimo_kg: null,
+          icono: 'bed', orden: 1, activo: true,
+          express_modo: 'heredar', express_habilitado: true, express_extra: 30,
+        },
+        {
+          id: 'srv-cob-no', org_id: 'org-1', nombre: 'Edredón pluma', variante: null,
+          categoria: 'cobijas', tipo_cobro: 'pieza', precio: 150, minimo_kg: null,
+          icono: 'bed', orden: 2, activo: true,
+          express_modo: 'no_aplica', express_habilitado: false, express_extra: 0,
+        },
+      ];
+      const extrasCatalogo: ServicioExtraCatalogo[] = [
+        {
+          id: 'ext-perlas', org_id: 'org-1', nombre: 'Perlas aromatizantes',
+          descripcion: 'Aroma duradero', tipo_cobro: 'fijo', precio: 20,
+          icono: 'auto_awesome', orden: 1, activo: true, disponible_cliente: true,
+        },
+        {
+          id: 'ext-suav', org_id: 'org-1', nombre: 'Suavizante extra',
+          descripcion: null, tipo_cobro: 'kg', precio: 5,
+          icono: 'spa', orden: 2, activo: true, disponible_cliente: true,
+        },
+      ];
+
+      await setupComponent({ servicios: serviciosConExpress, extras: extrasCatalogo });
+      const host = getHost();
+      tap(queryRequired<HTMLButtonElement>(host, 'button.pos-toggle'));
+
+      // Activa Express en por_kilo (+$15/kg -> $37/kg * 4 kg = $148)
+      tap(queryRequired<HTMLButtonElement>(host, 'button.pos-exp-bar'));
+      tap(queryRequired<HTMLButtonElement>(host, 'button[aria-label="Sumar 1 kilogramo"]'));
+      expect(component.cobroKiloActual().subtotal).toBe(148);
+      tap(queryRequired<HTMLButtonElement>(host, 'button.pos-add'));
+      expect(component.form.controls.monto_total.value).toBe(148);
+      expect(component.form.controls.descripcion.value).toBe('4 kg Lavado normal + Express');
+
+      // Cambia a Cobijas, activa Modo Express: Cobija ligera sube +$30 ($110) pero Edredon pluma NO sube ($150)
+      tap(findBtn(host, '.pos-cats button.pos-cat', 'Cobijas'));
+      tap(queryRequired<HTMLButtonElement>(host, 'button.pos-exp-bar'));
+      tap(findBtn(host, '.pos-dir button.pos-hit', 'Cobija ligera'));
+      tap(findBtn(host, '.pos-dir button.pos-hit', 'Edredón pluma'));
+      expect(component.form.controls.monto_total.value).toBe(148 + 110 + 150);
+      expect(component.form.controls.descripcion.value).toContain('Cobija ligera + Express');
+      expect(component.form.controls.descripcion.value).not.toContain('Edredón pluma + Express');
+
+      // Activa Perlas aromatizantes (+$20 fijo) y Suavizante extra (+$5/kg * 4 kg = +$20)
+      tap(findBtn(host, 'button.pos-extra-btn', 'Perlas aromatizantes'));
+      tap(findBtn(host, 'button.pos-extra-btn', 'Suavizante extra'));
+      expect(component.form.controls.monto_total.value).toBe(148 + 110 + 150 + 20 + 20);
+      expect(component.extrasAplicados().length).toBe(2);
+      expect(component.kilosEfectivosPedido()).toBe(4);
     });
   });
 });

@@ -84,6 +84,8 @@ export interface Pedido {
   movimiento_registrado?: boolean;
   whatsapp_automatico?: boolean;
   whatsapp_disparado?: boolean;
+  kilos_base?: number | null;
+  extras_aplicados?: PedidoExtraAplicado[];
 }
 
 export interface PedidoCreatePayload extends Partial<Pedido> {
@@ -91,6 +93,8 @@ export interface PedidoCreatePayload extends Partial<Pedido> {
   metodo_pago?: MetodoPago | null;
   categoria_ingreso_id?: string | null;
   omitir_whatsapp?: boolean;
+  kilos_base?: number | null;
+  extras_aplicados?: PedidoExtraAplicado[];
 }
 
 export interface PedidoUpdatePayload extends Partial<Pedido> {
@@ -98,6 +102,8 @@ export interface PedidoUpdatePayload extends Partial<Pedido> {
   metodo_pago?: MetodoPago | null;
   categoria_ingreso_id?: string | null;
   omitir_whatsapp?: boolean;
+  kilos_base?: number | null;
+  extras_aplicados?: PedidoExtraAplicado[];
 }
 
 export interface PedidoEvidencia {
@@ -226,6 +232,8 @@ export interface SucursalRepartoPayload {
 
 export type CategoriaServicio = 'por_kilo' | 'cobijas' | 'calzado' | 'otros';
 export type TipoCobroServicio = 'kg' | 'pieza' | 'par';
+export type ExpressModoServicio = 'heredar' | 'personalizado' | 'no_aplica';
+export type TipoCobroExtra = 'fijo' | 'kg';
 
 export interface ServicioCatalogo {
   id: string;
@@ -239,6 +247,10 @@ export interface ServicioCatalogo {
   icono: string;
   orden: number;
   activo: boolean;
+  express_modo?: ExpressModoServicio;
+  express_cargo?: number | null;
+  express_habilitado?: boolean;
+  express_extra?: number;
   created_at?: string;
   updated_at?: string;
 }
@@ -253,6 +265,8 @@ export interface ServicioCreatePayload {
   icono?: string;
   orden?: number;
   activo?: boolean;
+  express_modo?: ExpressModoServicio;
+  express_cargo?: number | null;
 }
 
 export type ServicioUpdatePayload = Partial<ServicioCreatePayload>;
@@ -261,6 +275,81 @@ export interface SeedServiciosResponse {
   inserted: number;
   skipped: number;
   servicios: ServicioCatalogo[];
+}
+
+export interface ExpressReglaCategoria {
+  id?: string;
+  org_id?: string;
+  categoria: CategoriaServicio;
+  activo: boolean;
+  cargo_extra: number;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export interface ExpressReglaPayload {
+  categoria: CategoriaServicio;
+  activo: boolean;
+  cargo_extra: number;
+}
+
+export interface ServicioExtraCatalogo {
+  id: string;
+  org_id: string;
+  nombre: string;
+  descripcion: string | null;
+  tipo_cobro: TipoCobroExtra;
+  precio: number;
+  icono: string;
+  orden: number;
+  activo: boolean;
+  disponible_cliente: boolean;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export interface ServicioExtraCreatePayload {
+  nombre: string;
+  descripcion?: string | null;
+  tipo_cobro: TipoCobroExtra;
+  precio: number;
+  icono?: string;
+  orden?: number;
+  activo?: boolean;
+  disponible_cliente?: boolean;
+}
+
+export type ServicioExtraUpdatePayload = Partial<ServicioExtraCreatePayload>;
+
+export interface SeedExtrasResponse {
+  inserted: number;
+  skipped: number;
+  extras: ServicioExtraCatalogo[];
+}
+
+export interface PedidoExtraAplicado {
+  id: string;
+  nombre: string;
+  tipo_cobro: TipoCobroExtra;
+  precio_unitario: number;
+  cantidad_kg?: number | null;
+  monto: number;
+  origen?: 'admin' | 'cliente';
+  agregado_at?: string | null;
+}
+
+export interface RastreoExtraDisponible {
+  id: string;
+  nombre: string;
+  descripcion: string | null;
+  tipo_cobro: TipoCobroExtra;
+  precio: number;
+  icono: string;
+  aplicado: boolean;
+  aplicable: boolean;
+  monto_calculado: number;
+  cantidad_kg: number | null;
+  origen: 'admin' | 'cliente' | null;
 }
 
 export interface ClienteHistorialMovimiento {

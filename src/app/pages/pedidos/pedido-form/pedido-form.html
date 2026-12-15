@@ -475,6 +475,26 @@
                             </div>
                           }
 
+                          @if (srvKilo.express_habilitado) {
+                            <button
+                              type="button"
+                              class="pos-exp-bar flb"
+                              [class.active]="expressKiloActivo()"
+                              [attr.aria-pressed]="expressKiloActivo()"
+                              (click)="toggleExpressKilo()">
+                              <span class="ifl">
+                                <mat-icon aria-hidden="true">bolt</mat-icon>
+                                <span>
+                                  <strong>Servicio Express</strong>
+                                  <small>+{{ formatPrecioCorto(srvKilo.express_extra || 0) }}/kg sobre tarifa base</small>
+                                </span>
+                              </span>
+                              <span class="exp-badge mono">
+                                {{ expressKiloActivo() ? 'Activado' : 'Normal' }}
+                              </span>
+                            </button>
+                          }
+
                           <button
                             type="button"
                             class="btn btn--pri pos-add ifl"
@@ -482,13 +502,34 @@
                             (click)="agregarServicioKilo()">
                             <mat-icon aria-hidden="true">add_circle</mat-icon>
                             <span>
-                              Agregar {{ formatServicioTitulo(srvKilo) }} ({{ kilosCatalogo() }} kg · {{ formatMxn(cobroKiloActual().subtotal) }})
+                              Agregar {{ formatServicioTitulo(srvKilo) }}{{ expressKiloActivo() && srvKilo.express_habilitado ? ' ⚡ Express' : '' }} ({{ kilosCatalogo() }} kg · {{ formatMxn(cobroKiloActual().subtotal) }})
                             </span>
                           </button>
                         </div>
                       } @else {
                         <div class="gr g6">
                           <span class="field-lbl">Paso 2: Elige el servicio</span>
+
+                          @if (categoriaActivaTieneExpress()) {
+                            <button
+                              type="button"
+                              class="pos-exp-bar flb"
+                              [class.active]="expressUnidadActivo()"
+                              [attr.aria-pressed]="expressUnidadActivo()"
+                              (click)="toggleExpressUnidad()">
+                              <span class="ifl">
+                                <mat-icon aria-hidden="true">bolt</mat-icon>
+                                <span>
+                                  <strong>Modo Express al tocar</strong>
+                                  <small>Aplica recargo Express solo en piezas elegibles</small>
+                                </span>
+                              </span>
+                              <span class="exp-badge mono">
+                                {{ expressUnidadActivo() ? 'Express ON' : 'Normal' }}
+                              </span>
+                            </button>
+                          }
+
                           <div class="gr c2 g6" role="group" aria-label="Seleccionar servicio">
                             @for (grupo of gruposDeCategoriaActiva(); track grupo.key) {
                               @if (grupo.tieneVariantes) {
@@ -561,7 +602,12 @@
                                     [class.active]="getCantidadServicio(srv.id) > 0">
                                     <div class="pos-ob">
                                       <strong>{{ srv.variante || srv.nombre }}</strong>
-                                      <span class="pos-pr mono">{{ formatServicioUnidadPrecio(srv) }}</span>
+                                      <span class="pos-pr mono">
+                                        {{ formatServicioUnidadPrecio(srv) }}
+                                        @if (srv.express_habilitado) {
+                                          <span class="pos-exp-tag">⚡ +{{ formatPrecioCorto(srv.express_extra || 0) }}</span>
+                                        }
+                                      </span>
                                     </div>
                                     <div class="fl g6">
                                       <button
@@ -598,17 +644,22 @@
                           @for (item of itemsSeleccionados(); track item.key) {
                             <div class="pos-item gr g6">
                               <div class="pos-item__top flb">
-                                <strong class="pos-item__name">{{ formatItemTitulo(item) }}</strong>
+                                <strong class="pos-item__name">
+                                  {{ formatItemTitulo(item) }}
+                                  @if (item.esExpress) {
+                                    <span class="pos-exp-tag pos-exp-tag--on">⚡ Express</span>
+                                  }
+                                </strong>
                                 <strong class="pos-pr mono">{{ formatMxn(item.subtotal) }}</strong>
                               </div>
-                              <div class="pos-item__act flb">
+                              <div class="pos-item__act flb fw">
                                 @if (item.tipoCobro !== 'kg') {
                                   <div class="fl g6">
                                     <button
                                       type="button"
                                       class="pos-b pos-qty pos-qty--sm cc"
                                       [attr.aria-label]="'Quitar uno de ' + formatItemLabel(item)"
-                                      (click)="decrementarServicioUnidad(item.servicioId)">
+                                      (click)="decrementarItemSeleccionado(item.key)">
                                       −
                                     </button>
                                     <span class="pos-qv mono">{{ item.cantidad }}</span>
@@ -628,14 +679,27 @@
                                     }
                                   </span>
                                 }
-                                <button
-                                  type="button"
-                                  class="btn btn--del ifl"
-                                  [attr.aria-label]="'Quitar ' + formatItemLabel(item)"
-                                  (click)="quitarItemSeleccionado(item.key)">
-                                  <mat-icon aria-hidden="true">delete_outline</mat-icon>
-                                  <span>Quitar</span>
-                                </button>
+                                <div class="fl g6">
+                                  @if (item.permiteExpress) {
+                                    <button
+                                      type="button"
+                                      class="pos-exp-chip ifl"
+                                      [class.active]="item.esExpress"
+                                      [attr.aria-pressed]="item.esExpress"
+                                      (click)="toggleExpressItem(item.key)">
+                                      <mat-icon aria-hidden="true">bolt</mat-icon>
+                                      <span>{{ item.esExpress ? 'Quitar Express' : '+ Express' }}</span>
+                                    </button>
+                                  }
+                                  <button
+                                    type="button"
+                                    class="btn btn--del ifl"
+                                    [attr.aria-label]="'Quitar ' + formatItemLabel(item)"
+                                    (click)="quitarItemSeleccionado(item.key)">
+                                    <mat-icon aria-hidden="true">delete_outline</mat-icon>
+                                    <span>Quitar</span>
+                                  </button>
+                                </div>
                               </div>
                             </div>
                           }
@@ -690,9 +754,89 @@
                         <span>Configurar catálogo en Administración</span>
                       </button>
                     }
+
+                    @if (serviciosExtras().length > 0) {
+                      <div class="pos-extras gr g6" aria-label="Servicios extra y adicionales">
+                        <div class="flb">
+                          <span class="field-lbl ifl">
+                            <mat-icon aria-hidden="true">auto_awesome</mat-icon>
+                            <span>Servicios extra (ej. Perlas aromatizantes)</span>
+                          </span>
+                          @if (subtotalExtrasAplicados() > 0) {
+                            <strong class="pos-pr mono">+{{ formatMxn(subtotalExtrasAplicados()) }}</strong>
+                          }
+                        </div>
+
+                        <div class="gr g6">
+                          @for (extra of serviciosExtras(); track extra.id) {
+                            @let prev = getExtraPreviewMonto(extra);
+                            @let aplicado = getExtraAplicado(extra.id);
+                            <button
+                              type="button"
+                              class="pos-extra-btn flb"
+                              [class.active]="aplicado !== null"
+                              [attr.aria-pressed]="aplicado !== null"
+                              (click)="toggleExtraPedido(extra)">
+                              <span class="fl">
+                                <mat-icon aria-hidden="true">{{ extra.icono || 'auto_awesome' }}</mat-icon>
+                                <span class="pos-ob">
+                                  <strong>
+                                    {{ extra.nombre }}
+                                    @if (aplicado?.origen === 'cliente') {
+                                      <span class="cli-tag">Cliente</span>
+                                    }
+                                  </strong>
+                                  <small>
+                                    @if (extra.tipo_cobro === 'kg') {
+                                      +{{ formatPrecioCorto(extra.precio) }}/kg
+                                      @if (prev.aplicable && prev.cantidadKg) {
+                                        · {{ prev.cantidadKg }} kg = {{ formatMxn(prev.monto) }}
+                                      } @else {
+                                        · Requiere kg
+                                      }
+                                    } @else {
+                                      +{{ formatPrecioCorto(extra.precio) }} por pedido
+                                    }
+                                  </small>
+                                </span>
+                              </span>
+                              <span class="ext-st mono">
+                                {{ aplicado ? 'Agregado' : '+ Agregar' }}
+                              </span>
+                            </button>
+                          }
+                        </div>
+                      </div>
+                    }
                   </div>
                 }
               </div>
+
+              @if (!posExpanded() && extrasAplicados().length > 0) {
+                <div class="extras-summary-strip gr g6" aria-label="Extras activos en este pedido">
+                  <span class="field-lbl ifl">
+                    <mat-icon aria-hidden="true">auto_awesome</mat-icon>
+                    <span>Servicios extra activos ({{ extrasAplicados().length }})</span>
+                  </span>
+                  <div class="fl fw g6">
+                    @for (ex of extrasAplicados(); track ex.id) {
+                      <span class="ext-chip ifl">
+                        <span>{{ ex.nombre }} ({{ formatMxn(ex.monto) }})</span>
+                        @if (ex.origen === 'cliente') {
+                          <span class="cli-tag">Cliente</span>
+                        }
+                        <button
+                          type="button"
+                          class="ext-chip__rm"
+                          [attr.aria-label]="'Quitar extra ' + ex.nombre"
+                          (click)="quitarExtraAplicadoPorId(ex.id)">
+                          ×
+                        </button>
+                      </span>
+                    }
+                  </div>
+                </div>
+              }
 
               <div class="gr g6">
                 <label class="field-lbl" for="pf-descripcion">Descripción de prendas</label>
