@@ -760,7 +760,7 @@
                         <div class="flb">
                           <span class="field-lbl ifl">
                             <mat-icon aria-hidden="true">auto_awesome</mat-icon>
-                            <span>Servicios extra (ej. Perlas aromatizantes)</span>
+                            <span>Servicios extra (Perlas, Domicilio, etc.)</span>
                           </span>
                           @if (subtotalExtrasAplicados() > 0) {
                             <strong class="pos-pr mono">+{{ formatMxn(subtotalExtrasAplicados()) }}</strong>
@@ -834,6 +834,24 @@
                         </button>
                       </span>
                     }
+                  </div>
+                </div>
+              }
+
+              @if (mostrarDireccionEntrega()) {
+                <div class="gr g6">
+                  <label class="field-lbl ifl" for="pf-direccion-entrega">
+                    <mat-icon aria-hidden="true">local_shipping</mat-icon>
+                    <span>Dirección de entrega / recolección</span>
+                  </label>
+                  <div class="inp-wrap fl">
+                    <mat-icon aria-hidden="true">location_on</mat-icon>
+                    <input
+                      id="pf-direccion-entrega"
+                      type="text"
+                      maxlength="240"
+                      formControlName="direccion_entrega"
+                      placeholder="Calle, número, colonia y referencias" />
                   </div>
                 </div>
               }

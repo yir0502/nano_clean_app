@@ -1,9 +1,15 @@
 import { CommonModule } from '@angular/common';
-import { ChangeDetectionStrategy, Component, computed, input, output } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, input, output, signal } from '@angular/core';
 import { MatIconModule } from '@angular/material/icon';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 
 import type { PedidoExtraAplicado, RastreoExtraDisponible } from '../../core/models';
+
+export interface RastreoExtraToggleEvent {
+  extraId: string;
+  habilitado: boolean;
+  direccionEntrega?: string | null;
+}
 
 @Component({
   selector: 'app-rastreo-extras',
@@ -20,22 +26,22 @@ import type { PedidoExtraAplicado, RastreoExtraDisponible } from '../../core/mod
             </span>
             <div>
               <h2>Servicios Extra</h2>
-              <p>Personaliza el cuidado de tu ropa</p>
+              <p>Aroma especial, entrega a domicilio y más</p>
             </div>
           </div>
-          <span class="rx-state" [class.is-open]="puedeEditar()" [class.is-locked]="!puedeEditar()">
-            <mat-icon aria-hidden="true">{{ puedeEditar() ? 'lock_open' : 'lock' }}</mat-icon>
-            <span>{{ puedeEditar() ? 'Disponible' : 'En proceso' }}</span>
+          <span class="rx-state" [class.is-open]="algunoEditable()" [class.is-locked]="!algunoEditable()">
+            <mat-icon aria-hidden="true">{{ algunoEditable() ? 'lock_open' : 'lock' }}</mat-icon>
+            <span>{{ algunoEditable() ? 'Disponible' : 'Cerrado' }}</span>
           </span>
         </header>
 
-        <div class="rx-banner" [class.is-locked]="!puedeEditar()">
-          <mat-icon aria-hidden="true">{{ puedeEditar() ? 'schedule' : 'info' }}</mat-icon>
+        <div class="rx-banner" [class.is-locked]="!algunoEditable()">
+          <mat-icon aria-hidden="true">{{ algunoEditable() ? 'schedule' : 'info' }}</mat-icon>
           <span>
-            @if (puedeEditar()) {
-              Puedes activar o quitar estos extras mientras tu pedido siga en <strong>Recibido</strong> (antes de empezar a lavarse).
+            @if (algunoEditable()) {
+              Activa o quita servicios adicionales para tu pedido. Los insumos de lavado aplican en <strong>Recibido</strong> y el <strong>Servicio a domicilio</strong> hasta que esté <strong>Listo</strong>.
             } @else {
-              Tu pedido ya inició lavado o entrega, por lo que los servicios extra quedaron bloqueados.
+              Tu pedido ya fue finalizado o se encuentra en una etapa donde no es posible modificar servicios adicionales.
             }
           </span>
         </div>
@@ -43,60 +49,132 @@ import type { PedidoExtraAplicado, RastreoExtraDisponible } from '../../core/mod
         @if (extrasDisponibles().length > 0) {
           <div class="rx-list">
             @for (extra of extrasDisponibles(); track extra.id) {
-              <div class="rx-item" [class.is-active]="extra.aplicado">
-                <div class="rx-item__info">
-                  <span class="rx-item__ico">
-                    <mat-icon aria-hidden="true">{{ extra.icono || 'auto_awesome' }}</mat-icon>
-                  </span>
-                  <div class="rx-item__txt">
-                    <strong>{{ extra.nombre }}</strong>
-                    @if (extra.descripcion) {
-                      <p>{{ extra.descripcion }}</p>
-                    }
-                    <div class="rx-price">
-                      @if (extra.tipo_cobro === 'kg') {
-                        @if (extra.aplicable && extra.cantidad_kg) {
-                          <span class="rx-amt">+{{ extra.monto_calculado | currency:'MXN' }}</span>
-                          <span class="rx-sub">({{ extra.precio | currency:'MXN' }}/kg × {{ extra.cantidad_kg }} kg)</span>
-                        } @else {
-                          <span class="rx-sub">{{ extra.precio | currency:'MXN' }}/kg · Requiere kilos registrados</span>
-                        }
-                      } @else {
-                        <span class="rx-amt">+{{ extra.monto_calculado | currency:'MXN' }}</span>
-                        <span class="rx-sub">por pedido</span>
+              @let editable = isExtraEditable(extra);
+              @let editandoDir = editingDirExtraId() === extra.id;
+              <div class="rx-item" [class.is-active]="extra.aplicado" [class.is-delivery]="extra.requiere_direccion">
+                <div class="rx-item__row">
+                  <div class="rx-item__info">
+                    <span class="rx-item__ico" [class.is-delivery]="extra.requiere_direccion">
+                      <mat-icon aria-hidden="true">{{ extra.icono || 'auto_awesome' }}</mat-icon>
+                    </span>
+                    <div class="rx-item__txt">
+                      <strong>{{ extra.nombre }}</strong>
+                      @if (extra.descripcion) {
+                        <p>{{ extra.descripcion }}</p>
                       }
+                      <div class="rx-price">
+                        @if (extra.tipo_cobro === 'kg') {
+                          @if (extra.aplicable && extra.cantidad_kg) {
+                            <span class="rx-amt">+{{ extra.monto_calculado | currency:'MXN' }}</span>
+                            <span class="rx-sub">({{ extra.precio | currency:'MXN' }}/kg × {{ extra.cantidad_kg }} kg)</span>
+                          } @else {
+                            <span class="rx-sub">{{ extra.precio | currency:'MXN' }}/kg · Requiere kilos registrados</span>
+                          }
+                        } @else {
+                          <span class="rx-amt">+{{ extra.monto_calculado | currency:'MXN' }}</span>
+                          <span class="rx-sub">por pedido</span>
+                        }
+                      </div>
+                      <span class="rx-win" [class.is-locked]="!editable">
+                        @if (editable) {
+                          {{ extra.etapa_limite_cliente === 'listo' ? 'Disponible hasta Listo' : 'Disponible antes de lavar' }}
+                        } @else {
+                          {{ extra.etapa_limite_cliente === 'listo' ? 'No modificable' : 'Bloqueado al iniciar lavado' }}
+                        }
+                      </span>
                     </div>
+                  </div>
+
+                  <div class="rx-item__ctrl">
+                    @if (editable) {
+                      <button
+                        type="button"
+                        class="rx-btn"
+                        [class.is-added]="extra.aplicado"
+                        [class.is-delivery]="extra.requiere_direccion && !extra.aplicado"
+                        [disabled]="togglingId() !== null || (!extra.aplicado && !extra.aplicable)"
+                        (click)="onPrimaryAction(extra)">
+                        @if (togglingId() === extra.id) {
+                          <mat-spinner diameter="15"></mat-spinner>
+                          <span>Guardando...</span>
+                        } @else if (extra.aplicado) {
+                          <mat-icon aria-hidden="true">check_circle</mat-icon>
+                          <span>Agregado</span>
+                        } @else {
+                          <mat-icon aria-hidden="true">{{ extra.requiere_direccion ? 'local_shipping' : 'add_circle_outline' }}</mat-icon>
+                          <span>{{ extra.requiere_direccion ? 'Solicitar' : 'Agregar' }}</span>
+                        }
+                      </button>
+                    } @else if (extra.aplicado) {
+                      <span class="rx-pill-on">
+                        <mat-icon aria-hidden="true">check_circle</mat-icon>
+                        <span>Incluido</span>
+                      </span>
+                    } @else {
+                      <span class="rx-pill-off">No incluido</span>
+                    }
                   </div>
                 </div>
 
-                <div class="rx-item__ctrl">
-                  @if (puedeEditar()) {
-                    <button
-                      type="button"
-                      class="rx-btn"
-                      [class.is-added]="extra.aplicado"
-                      [disabled]="togglingId() !== null || (!extra.aplicado && !extra.aplicable)"
-                      (click)="onToggle(extra)">
-                      @if (togglingId() === extra.id) {
-                        <mat-spinner diameter="15"></mat-spinner>
-                        <span>Guardando...</span>
-                      } @else if (extra.aplicado) {
-                        <mat-icon aria-hidden="true">check_circle</mat-icon>
-                        <span>Agregado</span>
-                      } @else {
-                        <mat-icon aria-hidden="true">add_circle_outline</mat-icon>
-                        <span>Agregar</span>
-                      }
-                    </button>
-                  } @else if (extra.aplicado) {
-                    <span class="rx-pill-on">
-                      <mat-icon aria-hidden="true">check_circle</mat-icon>
-                      <span>Incluido</span>
+                @if (extra.requiere_direccion && extra.aplicado && !editandoDir) {
+                  <div class="rx-addr-view">
+                    <span class="rx-addr-view__txt">
+                      <mat-icon aria-hidden="true">location_on</mat-icon>
+                      <span>{{ direccionMostrada() || 'Dirección por confirmar en sucursal' }}</span>
                     </span>
-                  } @else {
-                    <span class="rx-pill-off">No incluido</span>
-                  }
-                </div>
+                    @if (editable) {
+                      <button
+                        type="button"
+                        class="rx-addr-edit"
+                        [disabled]="togglingId() !== null"
+                        (click)="abrirEditorDireccion(extra)">
+                        Editar dirección
+                      </button>
+                    }
+                  </div>
+                }
+
+                @if (editandoDir) {
+                  <div class="rx-addr-form">
+                    <label class="rx-addr-lbl" [for]="'rx-dir-' + extra.id">
+                      Dirección de entrega y referencias *
+                    </label>
+                    <input
+                      [id]="'rx-dir-' + extra.id"
+                      type="text"
+                      class="rx-addr-inp"
+                      maxlength="240"
+                      [value]="direccionDraft()"
+                      (input)="onDireccionInput($event)"
+                      placeholder="Ej. Av. Principal #45, Col. Centro, portón blanco" />
+                    @if (direccionError()) {
+                      <span class="rx-addr-err" role="alert">{{ direccionError() }}</span>
+                    }
+                    <div class="rx-addr-acts">
+                      <button
+                        type="button"
+                        class="rx-btn-sec"
+                        [disabled]="togglingId() !== null"
+                        (click)="cancelarDireccion()">
+                        Cancelar
+                      </button>
+                      <button
+                        type="button"
+                        class="rx-btn is-delivery"
+                        [disabled]="togglingId() !== null"
+                        (click)="confirmarConDireccion(extra)">
+                        <mat-icon aria-hidden="true">check</mat-icon>
+                        <span>
+                          {{
+                            extra.aplicado
+                              ? 'Guardar dirección'
+                              : 'Confirmar (+' + (extra.monto_calculado | currency:'MXN') + ')'
+                          }}
+                        </span>
+                      </button>
+                    </div>
+                  </div>
+                }
               </div>
             }
           </div>
@@ -112,6 +190,14 @@ import type { PedidoExtraAplicado, RastreoExtraDisponible } from '../../core/mod
                 </span>
               }
             </div>
+            @if (direccionEntrega() && !algunoVisibleConDireccion()) {
+              <div class="rx-addr-view">
+                <span class="rx-addr-view__txt">
+                  <mat-icon aria-hidden="true">location_on</mat-icon>
+                  <span>{{ direccionEntrega() }}</span>
+                </span>
+              </div>
+            }
           </div>
         }
       </section>
@@ -150,16 +236,18 @@ import type { PedidoExtraAplicado, RastreoExtraDisponible } from '../../core/mod
     }
     .rx-list { display: grid; gap: 9px; }
     .rx-item {
-      display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
-      padding: 11px 12px; border-radius: 13px; border: 1.5px solid #e2e8f0; background: #f8fafc;
+      display: grid; gap: 9px; padding: 11px 12px; border-radius: 13px; border: 1.5px solid #e2e8f0; background: #f8fafc;
       transition: border-color .16s, background .16s;
       &.is-active { border-color: #8b5cf6; background: #faf5ff; }
+      &.is-delivery.is-active { border-color: #0284c7; background: #f0f9ff; }
     }
+    .rx-item__row { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
     .rx-item__info { display: flex; align-items: flex-start; gap: 10px; flex: 1; min-width: 190px; }
     .rx-item__ico {
       width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; flex-shrink: 0;
       background: #fff; border: 1px solid #ddd6fe; color: #7c3aed;
       mat-icon { font-size: 18px; width: 18px; height: 18px; }
+      &.is-delivery { border-color: #bae6fd; color: #0284c7; }
     }
     .rx-item__txt { display: grid; gap: 2px; min-width: 0; }
     .rx-item__txt strong { font-size: 14px; font-weight: 700; color: #0f172a; }
@@ -167,6 +255,7 @@ import type { PedidoExtraAplicado, RastreoExtraDisponible } from '../../core/mod
     .rx-price { display: flex; flex-wrap: wrap; align-items: baseline; gap: 5px; margin-top: 2px; }
     .rx-amt { font-size: 13px; font-weight: 800; color: #6d28d9; }
     .rx-sub { font-size: 11.5px; color: #64748b; }
+    .rx-win { font-size: 10.5px; font-weight: 700; color: #0369a1; &.is-locked { color: #64748b; } }
     .rx-item__ctrl { flex-shrink: 0; margin-left: auto; }
     .rx-btn {
       display: inline-flex; align-items: center; justify-content: center; gap: 5px;
@@ -174,7 +263,12 @@ import type { PedidoExtraAplicado, RastreoExtraDisponible } from '../../core/mod
       background: #7c3aed; color: #fff; font-size: 12.5px; font-weight: 700; cursor: pointer;
       mat-icon { font-size: 16px; width: 16px; height: 16px; }
       &:disabled { opacity: .55; cursor: not-allowed; }
+      &.is-delivery { border-color: #0284c7; background: #0284c7; }
       &.is-added { background: #ecfdf5; border-color: #10b981; color: #047857; }
+    }
+    .rx-btn-sec {
+      height: 36px; padding: 0 12px; border-radius: 99px; border: 1px solid #cbd5e1;
+      background: #fff; color: #475569; font-size: 12px; font-weight: 700; cursor: pointer;
     }
     .rx-pill-on, .rx-pill-off {
       display: inline-flex; align-items: center; gap: 4px; padding: 5px 10px; border-radius: 99px;
@@ -183,6 +277,29 @@ import type { PedidoExtraAplicado, RastreoExtraDisponible } from '../../core/mod
     }
     .rx-pill-on { background: #ecfdf5; color: #047857; border: 1px solid #a7f3d0; }
     .rx-pill-off { background: #f1f5f9; color: #64748b; border: 1px solid #e2e8f0; }
+    .rx-addr-view {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+      padding: 8px 10px; border-radius: 10px; background: #fff; border: 1px solid #bae6fd;
+    }
+    .rx-addr-view__txt {
+      display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; color: #0c4a6e;
+      mat-icon { font-size: 16px; width: 16px; height: 16px; color: #0284c7; flex-shrink: 0; }
+    }
+    .rx-addr-edit {
+      border: 0; background: none; color: #0284c7; font-size: 12px; font-weight: 700; cursor: pointer; padding: 2px 4px;
+      &:hover { text-decoration: underline; }
+    }
+    .rx-addr-form {
+      display: grid; gap: 7px; padding: 10px; border-radius: 11px; background: #fff; border: 1.5px solid #7dd3fc;
+    }
+    .rx-addr-lbl { font-size: 12px; font-weight: 700; color: #0f172a; }
+    .rx-addr-inp {
+      width: 100%; height: 38px; padding: 0 11px; border-radius: 9px; border: 1.5px solid #94a3b8;
+      font-size: 13px; font-weight: 600; color: #0f172a; outline: 0;
+      &:focus { border-color: #0284c7; box-shadow: 0 0 0 3px rgba(2, 132, 199, .15); }
+    }
+    .rx-addr-err { font-size: 11.5px; font-weight: 600; color: #dc2626; }
+    .rx-addr-acts { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
     .rx-other { display: grid; gap: 6px; padding-top: 8px; border-top: 1px dashed #e2e8f0; }
     .rx-other__lbl { font-size: 11.5px; font-weight: 700; color: #64748b; }
     .rx-other__chips { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -194,19 +311,90 @@ export class RastreoExtrasComponent {
   readonly extrasAplicados = input<readonly PedidoExtraAplicado[]>([]);
   readonly puedeEditar = input<boolean>(false);
   readonly togglingId = input<string | null>(null);
+  readonly direccionEntrega = input<string | null>(null);
+  readonly direccionCliente = input<string | null>(null);
 
-  readonly toggleExtra = output<{ extraId: string; habilitado: boolean }>();
+  readonly toggleExtra = output<RastreoExtraToggleEvent>();
+
+  readonly editingDirExtraId = signal<string | null>(null);
+  readonly direccionDraft = signal<string>('');
+  readonly direccionError = signal<string | null>(null);
 
   readonly extrasSoloSucursal = computed<PedidoExtraAplicado[]>(() => {
     const idsVisibles = new Set(this.extrasDisponibles().map((e) => e.id));
     return this.extrasAplicados().filter((e) => !idsVisibles.has(e.id));
   });
 
+  readonly algunoEditable = computed<boolean>(() => {
+    const disp = this.extrasDisponibles();
+    if (disp.length === 0) return this.puedeEditar();
+    return disp.some((e) => this.isExtraEditable(e));
+  });
+
+  readonly algunoVisibleConDireccion = computed<boolean>(() =>
+    this.extrasDisponibles().some((e) => e.aplicado && Boolean(e.requiere_direccion))
+  );
+
+  readonly direccionMostrada = computed<string>(() =>
+    (this.direccionEntrega() || this.direccionCliente() || '').trim()
+  );
+
   readonly visible = computed<boolean>(
     () => this.extrasDisponibles().length > 0 || this.extrasSoloSucursal().length > 0
   );
 
-  onToggle(extra: RastreoExtraDisponible): void {
-    this.toggleExtra.emit({ extraId: extra.id, habilitado: !extra.aplicado });
+  isExtraEditable(extra: RastreoExtraDisponible): boolean {
+    return extra.puede_editar !== undefined ? extra.puede_editar : this.puedeEditar();
+  }
+
+  onPrimaryAction(extra: RastreoExtraDisponible): void {
+    if (extra.aplicado) {
+      this.editingDirExtraId.set(null);
+      this.direccionError.set(null);
+      this.toggleExtra.emit({ extraId: extra.id, habilitado: false });
+      return;
+    }
+
+    if (extra.requiere_direccion) {
+      this.abrirEditorDireccion(extra);
+      return;
+    }
+
+    this.toggleExtra.emit({ extraId: extra.id, habilitado: true });
+  }
+
+  abrirEditorDireccion(extra: RastreoExtraDisponible): void {
+    this.editingDirExtraId.set(extra.id);
+    this.direccionDraft.set(this.direccionMostrada());
+    this.direccionError.set(null);
+  }
+
+  cancelarDireccion(): void {
+    this.editingDirExtraId.set(null);
+    this.direccionError.set(null);
+  }
+
+  onDireccionInput(event: Event): void {
+    const target = event.target;
+    if (!(target instanceof HTMLInputElement)) return;
+    this.direccionDraft.set(target.value);
+    if (this.direccionError()) {
+      this.direccionError.set(null);
+    }
+  }
+
+  confirmarConDireccion(extra: RastreoExtraDisponible): void {
+    const dir = this.direccionDraft().trim();
+    if (!dir) {
+      this.direccionError.set('Ingresa tu calle, número y referencias para la entrega.');
+      return;
+    }
+    this.editingDirExtraId.set(null);
+    this.direccionError.set(null);
+    this.toggleExtra.emit({
+      extraId: extra.id,
+      habilitado: true,
+      direccionEntrega: dir,
+    });
   }
 }

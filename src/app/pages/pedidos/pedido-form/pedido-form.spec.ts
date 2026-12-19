@@ -1090,5 +1090,45 @@ describe('PedidoFormComponent', () => {
       expect(component.extrasAplicados().length).toBe(2);
       expect(component.kilosEfectivosPedido()).toBe(4);
     });
+
+    it('activa Servicio a domicilio, autocompleta direccion del cliente y envia direccion_entrega al guardar', async () => {
+      const extrasCatalogo: ServicioExtraCatalogo[] = [
+        {
+          id: 'ext-domicilio', org_id: 'org-1', nombre: 'Servicio a domicilio (Entrega)',
+          descripcion: 'Entrega a domicilio en zona de cobertura', tipo_cobro: 'fijo', precio: 25,
+          icono: 'local_shipping', orden: 2, activo: true, disponible_cliente: true,
+          etapa_limite_cliente: 'listo', requiere_direccion: true,
+        },
+      ];
+      await setupComponent({ servicios: makeServiciosCatalogo(), extras: extrasCatalogo });
+      const host = getHost();
+
+      component.selectCliente(makeCliente({ id: 'cli-dom', direccion: 'Av. Reforma 123, Col. Centro' }));
+      fixture.detectChanges();
+      expect(host.querySelector('#pf-direccion-entrega')).toBeNull();
+
+      tap(queryRequired<HTMLButtonElement>(host, 'button.pos-toggle'));
+      tap(findBtn(host, 'button.pos-extra-btn', 'Servicio a domicilio (Entrega)'));
+
+      const dirInput = queryRequired<HTMLInputElement>(host, '#pf-direccion-entrega');
+      expect(dirInput.value).toBe('Av. Reforma 123, Col. Centro');
+      expect(component.form.controls.monto_total.value).toBe(25);
+      expect(component.form.controls.descripcion.value).toContain('Servicio a domicilio (Entrega)');
+
+      setInput(dirInput, 'Av. Reforma 123, Depto 4B');
+      await component.save();
+
+      expect(apiStub.createPedido).toHaveBeenCalledOnceWith(
+        jasmine.objectContaining<PedidoCreatePayload>({
+          direccion_entrega: 'Av. Reforma 123, Depto 4B',
+          monto_total: 25,
+        })
+      );
+
+      // Al desactivar el ultimo extra de domicilio, limpia la direccion y oculta el campo
+      tap(findBtn(host, 'button.pos-extra-btn', 'Servicio a domicilio (Entrega)'));
+      expect(component.form.controls.direccion_entrega.value).toBe('');
+      expect(host.querySelector('#pf-direccion-entrega')).toBeNull();
+    });
   });
 });

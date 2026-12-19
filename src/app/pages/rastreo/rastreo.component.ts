@@ -5,7 +5,7 @@ import { ApiClientService } from '../../core/api-client.service';
 import { PedidoActionsService } from '../../core/pedido-actions.service';
 import { PedidoExtraAplicado, RastreoExtraDisponible } from '../../core/models';
 import { BUSINESS_CONFIG } from '../../core/config/business.config';
-import { RastreoExtrasComponent } from './rastreo-extras.component';
+import { RastreoExtrasComponent, type RastreoExtraToggleEvent } from './rastreo-extras.component';
 
 import { MatCardModule } from '@angular/material/card';
 import { MatIconModule } from '@angular/material/icon';
@@ -39,6 +39,8 @@ export interface PedidoRastreo {
   lealtad?: LealtadInfo;
   puede_editar_extras?: boolean;
   kilos_base?: number;
+  direccion_entrega?: string | null;
+  direccion_cliente?: string | null;
   extras_aplicados?: PedidoExtraAplicado[];
   extras_disponibles?: RastreoExtraDisponible[];
 }
@@ -184,7 +186,7 @@ export class RastreoComponent implements OnInit {
     }
   }
 
-  async toggleExtraCliente(ev: { extraId: string; habilitado: boolean }) {
+  async toggleExtraCliente(ev: RastreoExtraToggleEvent) {
     const folio = this.pedido()?.folio;
     if (!folio || this.togglingExtraId()) return;
 
@@ -199,7 +201,8 @@ export class RastreoComponent implements OnInit {
         orgId,
         folio,
         ev.extraId,
-        ev.habilitado
+        ev.habilitado,
+        ev.direccionEntrega
       );
       if (res?.detalle) {
         this.pedido.set(res.detalle);

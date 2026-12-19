@@ -711,5 +711,22 @@ describe('PedidosListComponent', () => {
       expect(apiStub.deletePedido).toHaveBeenCalledOnceWith('ped-del');
       expect([component.pedidos().length, component.totalCount()]).toEqual([0, 0]);
     });
+
+    it('muestra badge Domicilio y direccion de entrega en tarjetas de pedidos a domicilio', async () => {
+      const pedidoDom = makePedido({
+        id: 'ped-dom', folio: 'LAV-7700', estado: 'listo',
+        direccion_entrega: 'Calle Hidalgo 45, Col. Norte',
+        extras_aplicados: [
+          {
+            id: 'ext-dom', nombre: 'Servicio a domicilio (Entrega)', tipo_cobro: 'fijo',
+            precio_unitario: 25, monto: 25, origen: 'cliente', requiere_direccion: true,
+          },
+        ],
+      });
+      await setup({ response: makePage([pedidoDom], 1, { total: 1, en_proceso: 0, listos: 1 }) });
+      const host = getHost();
+      expect(queryReq(host, '.delivery-pill').textContent).toContain('Domicilio');
+      expect(queryReq(host, '.order-address').textContent).toContain('Calle Hidalgo 45, Col. Norte');
+    });
   });
 });

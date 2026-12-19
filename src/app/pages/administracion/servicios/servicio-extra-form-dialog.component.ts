@@ -12,6 +12,7 @@ import { MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
 import { MatIconModule } from '@angular/material/icon';
 
 import type {
+  EtapaLimiteExtra,
   ServicioExtraCatalogo,
   ServicioExtraCreatePayload,
   TipoCobroExtra,
@@ -30,16 +31,18 @@ interface ExtraFormControls {
   orden: FormControl<number | null>;
   activo: FormControl<boolean>;
   disponible_cliente: FormControl<boolean>;
+  etapa_limite_cliente: FormControl<EtapaLimiteExtra>;
+  requiere_direccion: FormControl<boolean>;
 }
 
 const EXTRA_ICONOS: readonly { value: string; label: string }[] = [
   { value: 'auto_awesome', label: 'Perlas / Aroma' },
+  { value: 'local_shipping', label: 'Domicilio' },
+  { value: 'two_wheeler', label: 'Reparto / Moto' },
   { value: 'spa', label: 'Suavizante' },
   { value: 'local_florist', label: 'Esencia' },
   { value: 'cleaning_services', label: 'Desmanchado' },
   { value: 'bolt', label: 'Prioridad' },
-  { value: 'dry_cleaning', label: 'Cuidado' },
-  { value: 'verified', label: 'Protección' },
   { value: 'inventory_2', label: 'Empaque' },
 ];
 
@@ -190,7 +193,44 @@ function toFiniteOrNull(value: unknown): number | null {
             <input type="checkbox" formControlName="disponible_cliente" />
             <span class="check-texts">
               <strong>Habilitar para clientes en Rastreo</strong>
-              <small>Permite que el cliente lo active o desactive desde su enlace antes de iniciar el lavado.</small>
+              <small>Permite que el cliente lo active o desactive desde su enlace público.</small>
+            </span>
+          </label>
+
+          <div class="field-block" *ngIf="form.controls.disponible_cliente.value">
+            <span class="field-label">¿Hasta qué etapa puede modificarlo el cliente?</span>
+            <div class="seg-group" role="group" aria-label="Etapa límite para cliente">
+              <button
+                type="button"
+                class="seg-btn"
+                [class.active]="selectedEtapaLimite() === 'recibido'"
+                [attr.aria-pressed]="selectedEtapaLimite() === 'recibido'"
+                (click)="selectEtapaLimite('recibido')">
+                Solo en Recibido
+              </button>
+              <button
+                type="button"
+                class="seg-btn"
+                [class.active]="selectedEtapaLimite() === 'listo'"
+                [attr.aria-pressed]="selectedEtapaLimite() === 'listo'"
+                (click)="selectEtapaLimite('listo')">
+                Hasta Listo
+              </button>
+            </div>
+            <span class="field-hint">
+              {{
+                selectedEtapaLimite() === 'listo'
+                  ? 'Ideal para Servicio a domicilio: el cliente puede pedirlo incluso cuando su ropa ya está lista.'
+                  : 'Ideal para Perlas o insumos de lavado: se bloquea al pasar a Lavando.'
+              }}
+            </span>
+          </div>
+
+          <label class="check-card check-card--dir">
+            <input type="checkbox" formControlName="requiere_direccion" />
+            <span class="check-texts">
+              <strong>Solicitar dirección de entrega / recolección</strong>
+              <small>Precarga la dirección del cliente y la muestra destacada en el panel de Pedidos.</small>
             </span>
           </label>
 
@@ -245,6 +285,7 @@ function toFiniteOrNull(value: unknown): number | null {
     .icon-opt.active { border-color: #7c3aed; background: #f5f3ff; color: #6d28d9; font-weight: 700; }
     .check-card { display: flex; align-items: flex-start; gap: 9px; padding: 9px 11px; border-radius: 10px; border: 1px solid var(--b2); background: #f8fafc; cursor: pointer; }
     .check-card--client { border-color: #c4b5fd; background: #f5f3ff; }
+    .check-card--dir { border-color: #bae6fd; background: #f0f9ff; }
     .check-card input { width: 17px; height: 17px; margin-top: 2px; accent-color: #6d28d9; flex-shrink: 0; }
     .check-texts { display: grid; gap: 2px; line-height: 1.25; }
     .check-texts strong { font-size: 12.5px; font-weight: 700; color: #0f172a; }
@@ -268,6 +309,9 @@ export class ServicioExtraFormDialogComponent {
   readonly esEdicion = this.extraInicial !== null;
 
   readonly selectedTipoCobro = signal<TipoCobroExtra>(this.extraInicial?.tipo_cobro ?? 'fijo');
+  readonly selectedEtapaLimite = signal<EtapaLimiteExtra>(
+    this.extraInicial?.etapa_limite_cliente ?? 'recibido'
+  );
   readonly selectedIcono = signal<string>(this.extraInicial?.icono?.trim() || 'auto_awesome');
   readonly precioSuffix = computed(() => (this.selectedTipoCobro() === 'kg' ? '/kg' : '/pedido'));
 
@@ -299,11 +343,24 @@ export class ServicioExtraFormDialogComponent {
       this.extraInicial?.disponible_cliente ?? true,
       { nonNullable: true }
     ),
+    etapa_limite_cliente: new FormControl<EtapaLimiteExtra>(
+      this.extraInicial?.etapa_limite_cliente ?? 'recibido',
+      { nonNullable: true }
+    ),
+    requiere_direccion: new FormControl<boolean>(
+      this.extraInicial?.requiere_direccion ?? false,
+      { nonNullable: true }
+    ),
   });
 
   selectTipoCobro(tipo: TipoCobroExtra): void {
     this.form.controls.tipo_cobro.setValue(tipo);
     this.selectedTipoCobro.set(tipo);
+  }
+
+  selectEtapaLimite(etapa: EtapaLimiteExtra): void {
+    this.form.controls.etapa_limite_cliente.setValue(etapa);
+    this.selectedEtapaLimite.set(etapa);
   }
 
   selectIcono(icono: string): void {
@@ -332,6 +389,8 @@ export class ServicioExtraFormDialogComponent {
       orden: ordenNum !== null && ordenNum >= 0 ? Math.trunc(ordenNum) : 0,
       activo: raw.activo,
       disponible_cliente: raw.disponible_cliente,
+      etapa_limite_cliente: raw.etapa_limite_cliente,
+      requiere_direccion: raw.requiere_direccion,
     };
     this.dialogRef.close(payload);
   }

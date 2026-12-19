@@ -86,6 +86,7 @@ export interface Pedido {
   whatsapp_disparado?: boolean;
   kilos_base?: number | null;
   extras_aplicados?: PedidoExtraAplicado[];
+  direccion_entrega?: string | null;
 }
 
 export interface PedidoCreatePayload extends Partial<Pedido> {
@@ -95,6 +96,7 @@ export interface PedidoCreatePayload extends Partial<Pedido> {
   omitir_whatsapp?: boolean;
   kilos_base?: number | null;
   extras_aplicados?: PedidoExtraAplicado[];
+  direccion_entrega?: string | null;
 }
 
 export interface PedidoUpdatePayload extends Partial<Pedido> {
@@ -104,6 +106,7 @@ export interface PedidoUpdatePayload extends Partial<Pedido> {
   omitir_whatsapp?: boolean;
   kilos_base?: number | null;
   extras_aplicados?: PedidoExtraAplicado[];
+  direccion_entrega?: string | null;
 }
 
 export interface PedidoEvidencia {
@@ -234,6 +237,7 @@ export type CategoriaServicio = 'por_kilo' | 'cobijas' | 'calzado' | 'otros';
 export type TipoCobroServicio = 'kg' | 'pieza' | 'par';
 export type ExpressModoServicio = 'heredar' | 'personalizado' | 'no_aplica';
 export type TipoCobroExtra = 'fijo' | 'kg';
+export type EtapaLimiteExtra = 'recibido' | 'listo';
 
 export interface ServicioCatalogo {
   id: string;
@@ -304,6 +308,8 @@ export interface ServicioExtraCatalogo {
   orden: number;
   activo: boolean;
   disponible_cliente: boolean;
+  etapa_limite_cliente?: EtapaLimiteExtra;
+  requiere_direccion?: boolean;
   created_at?: string;
   updated_at?: string;
 }
@@ -317,6 +323,8 @@ export interface ServicioExtraCreatePayload {
   orden?: number;
   activo?: boolean;
   disponible_cliente?: boolean;
+  etapa_limite_cliente?: EtapaLimiteExtra;
+  requiere_direccion?: boolean;
 }
 
 export type ServicioExtraUpdatePayload = Partial<ServicioExtraCreatePayload>;
@@ -334,6 +342,7 @@ export interface PedidoExtraAplicado {
   precio_unitario: number;
   cantidad_kg?: number | null;
   monto: number;
+  requiere_direccion?: boolean;
   origen?: 'admin' | 'cliente';
   agregado_at?: string | null;
 }
@@ -345,6 +354,9 @@ export interface RastreoExtraDisponible {
   tipo_cobro: TipoCobroExtra;
   precio: number;
   icono: string;
+  etapa_limite_cliente?: EtapaLimiteExtra;
+  requiere_direccion?: boolean;
+  puede_editar?: boolean;
   aplicado: boolean;
   aplicable: boolean;
   monto_calculado: number;

@@ -227,6 +227,7 @@ export class PedidoFormComponent implements OnInit, OnDestroy {
   kilosBaseInicial = signal<number>(0);
   kilosManualesAgregados = signal<number>(0);
   descripcionSignal = signal<string>('');
+  direccionEntregaSignal = signal<string>('');
   expressKiloActivo = signal<boolean>(false);
   expressUnidadActivo = signal<boolean>(false);
   categoriaActiva = signal<CategoriaServicio>('por_kilo');
@@ -237,6 +238,7 @@ export class PedidoFormComponent implements OnInit, OnDestroy {
   private ultimoResumenCatalogo = '';
   private kiloItemSeq = 0;
   private teniaExtrasIniciales = false;
+  private teniaDireccionInicial = false;
 
   estadoActual = signal<Pedido['estado']>('recibido');
   sucursalSeleccionada = signal<string>('');
@@ -357,6 +359,17 @@ export class PedidoFormComponent implements OnInit, OnDestroy {
   subtotalExtrasAplicados = computed<number>(() =>
     round2(this.extrasAplicados().reduce((acc, e) => acc + (Number(e.monto) || 0), 0))
   );
+  tieneExtraDomicilio = computed<boolean>(() => {
+    const catMap = new Map(this.serviciosExtras().map((e) => [e.id, e]));
+    return this.extrasAplicados().some((ex) => {
+      if (ex.requiere_direccion) return true;
+      if (catMap.get(ex.id)?.requiere_direccion) return true;
+      return /domicilio|recolecci/i.test(ex.nombre || '');
+    });
+  });
+  mostrarDireccionEntrega = computed<boolean>(
+    () => this.tieneExtraDomicilio() || this.direccionEntregaSignal().trim().length > 0
+  );
   totalItemsSeleccionados = computed<number>(() =>
     this.itemsSeleccionados().reduce(
       (acc, item) => acc + (item.tipoCobro === 'kg' ? 1 : item.cantidad),
@@ -434,6 +447,7 @@ export class PedidoFormComponent implements OnInit, OnDestroy {
     ],
     estado: this.fb.nonNullable.control<Pedido['estado']>('recibido'),
     evidencia_nota: [''],
+    direccion_entrega: [''],
   });
 
   constructor() {
@@ -507,6 +521,10 @@ export class PedidoFormComponent implements OnInit, OnDestroy {
     this.form.controls.descripcion.valueChanges
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe((val) => this.descripcionSignal.set(val || ''));
+
+    this.form.controls.direccion_entrega.valueChanges
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe((val) => this.direccionEntregaSignal.set(val || ''));
 
     this.form.controls.sucursal_id.valueChanges
       .pipe(takeUntilDestroyed(this.destroyRef))
@@ -1066,6 +1084,13 @@ export class PedidoFormComponent implements OnInit, OnDestroy {
     });
     this.form.controls.cliente_nombre.disable();
     this.form.controls.cliente_telefono.disable();
+    if (
+      this.tieneExtraDomicilio() &&
+      !this.form.controls.direccion_entrega.value.trim() &&
+      cliente.direccion?.trim()
+    ) {
+      this.form.patchValue({ direccion_entrega: cliente.direccion.trim() });
+    }
     this.formInvalid.set(this.form.invalid);
   }
 
@@ -1251,6 +1276,12 @@ export class PedidoFormComponent implements OnInit, OnDestroy {
     if (existente) {
       const nuevos = actuales.filter((e) => e.id !== extra.id);
       this.aplicarCambioExtras(actuales, nuevos);
+      if (
+        (existente.requiere_direccion || extra.requiere_direccion || /domicilio|recolecci/i.test(existente.nombre)) &&
+        !this.tieneExtraDomicilio()
+      ) {
+        this.form.patchValue({ direccion_entrega: '' });
+      }
       return;
     }
 
@@ -1271,19 +1302,34 @@ export class PedidoFormComponent implements OnInit, OnDestroy {
       precio_unitario: Number(extra.precio) || 0,
       cantidad_kg: calc.cantidadKg,
       monto: calc.monto,
+      ...(extra.requiere_direccion ? { requiere_direccion: true } : {}),
       origen: 'admin',
       agregado_at: new Date().toISOString(),
     };
     this.aplicarCambioExtras(actuales, [...actuales, nuevo]);
+    if (
+      extra.requiere_direccion &&
+      !this.form.controls.direccion_entrega.value.trim() &&
+      this.selectedCliente()?.direccion?.trim()
+    ) {
+      this.form.patchValue({ direccion_entrega: this.selectedCliente()!.direccion!.trim() });
+    }
   }
 
   quitarExtraAplicadoPorId(extraId: string): void {
     const actuales = this.extrasAplicados();
-    if (!actuales.some((e) => e.id === extraId)) return;
+    const existente = actuales.find((e) => e.id === extraId);
+    if (!existente) return;
     this.aplicarCambioExtras(
       actuales,
       actuales.filter((e) => e.id !== extraId)
     );
+    if (
+      (existente.requiere_direccion || /domicilio|recolecci/i.test(existente.nombre)) &&
+      !this.tieneExtraDomicilio()
+    ) {
+      this.form.patchValue({ direccion_entrega: '' });
+    }
   }
 
   seleccionarCategoriaIngreso(id: string): void {
@@ -1311,9 +1357,11 @@ export class PedidoFormComponent implements OnInit, OnDestroy {
 
       const kilosInicial = Number(pedido.kilos_base) || 0;
       const extrasInicial = Array.isArray(pedido.extras_aplicados) ? pedido.extras_aplicados : [];
+      const dirInicial = (pedido.direccion_entrega || '').trim();
       this.kilosBaseInicial.set(kilosInicial);
       this.extrasAplicados.set(extrasInicial);
       this.teniaExtrasIniciales = extrasInicial.length > 0;
+      this.teniaDireccionInicial = dirInicial.length > 0;
 
       const evidencias = await this.api.listEvidencias(id);
       const fechaLocal =
@@ -1331,6 +1379,7 @@ export class PedidoFormComponent implements OnInit, OnDestroy {
           saldo_pendiente: pendienteVal,
           fecha_entrega_estimada: fechaLocal,
           estado: pedido.estado,
+          direccion_entrega: dirInicial,
         },
         { emitEvent: false }
       );
@@ -1473,6 +1522,7 @@ export class PedidoFormComponent implements OnInit, OnDestroy {
       const currentPedidoId = this.pedidoId();
       const kilosGuardar = this.kilosEfectivosPedido();
       const extrasGuardar = this.extrasAplicados();
+      const direccionClean = (v.direccion_entrega || '').trim();
 
       if (this.isEdit() && currentPedidoId) {
         const updatePayload: PedidoUpdatePayload = {
@@ -1485,6 +1535,9 @@ export class PedidoFormComponent implements OnInit, OnDestroy {
           ...(kilosGuardar > 0 ? { kilos_base: kilosGuardar } : {}),
           ...(extrasGuardar.length > 0 || this.teniaExtrasIniciales
             ? { extras_aplicados: extrasGuardar }
+            : {}),
+          ...(direccionClean.length > 0 || this.teniaDireccionInicial
+            ? { direccion_entrega: direccionClean || null }
             : {}),
         };
         if (montoCobradoEntrega > 0) {
@@ -1510,6 +1563,7 @@ export class PedidoFormComponent implements OnInit, OnDestroy {
             : {}),
           ...(kilosGuardar > 0 ? { kilos_base: kilosGuardar } : {}),
           ...(extrasGuardar.length > 0 ? { extras_aplicados: extrasGuardar } : {}),
+          ...(direccionClean.length > 0 ? { direccion_entrega: direccionClean } : {}),
         };
         resultadoPedido = await this.api.createPedido(createPayload);
       }
@@ -1642,6 +1696,7 @@ export class PedidoFormComponent implements OnInit, OnDestroy {
     this.estadoActual.set(v.estado || 'recibido');
     this.sucursalSeleccionada.set(v.sucursal_id || '');
     this.descripcionSignal.set(v.descripcion || '');
+    this.direccionEntregaSignal.set(v.direccion_entrega || '');
     this.formInvalid.set(this.form.invalid);
   }
 

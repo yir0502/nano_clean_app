@@ -573,10 +573,10 @@ export class ServiciosCatalogoComponent implements OnInit {
       this.extras.set(Array.isArray(res.extras) ? res.extras : []);
       this.snack.open(
         res.inserted > 0
-          ? 'Se agregó "Perlas aromatizantes" a Servicios Extra.'
-          : 'Los servicios extra sugeridos ya estaban registrados.',
+          ? `Se agregaron ${res.inserted} servicio(s) extra sugerido(s) (Perlas / Domicilio).`
+          : 'Todos los servicios extra sugeridos ya estaban registrados.',
         'OK',
-        { duration: 2800 }
+        { duration: 3000 }
       );
     } catch {
       // Manejado por ApiClientService

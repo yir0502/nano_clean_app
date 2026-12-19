@@ -390,6 +390,11 @@
         <div class="order-submeta">
           <span class="order-folio">{{ card.pedido.folio }}</span>
 
+          <span *ngIf="card.tieneDomicilio" class="delivery-pill">
+            <mat-icon aria-hidden="true">local_shipping</mat-icon>
+            <span>Domicilio</span>
+          </span>
+
           <ng-container *ngIf="esActivos()">
             <span *ngIf="card.hasDebt" class="charge-pill charge-pill--due">
               Por cobrar {{ card.formattedSaldo }}
@@ -411,6 +416,11 @@
         </div>
 
         <p class="order-desc" *ngIf="card.descripcionBreve">{{ card.descripcionBreve }}</p>
+
+        <p class="order-address" *ngIf="card.direccionEntrega">
+          <mat-icon aria-hidden="true">location_on</mat-icon>
+          <span>{{ card.direccionEntrega }}</span>
+        </p>
       </a>
 
       <div

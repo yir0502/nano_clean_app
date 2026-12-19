@@ -42,7 +42,7 @@
         [disabled]="seedingExtras() || loadingExtras()"
         (click)="cargarExtrasSugeridos()">
         <mat-icon aria-hidden="true">auto_awesome</mat-icon>
-        <span>{{ seedingExtras() ? 'Cargando...' : 'Sugerido (Perlas)' }}</span>
+        <span>{{ seedingExtras() ? 'Cargando...' : 'Cargar sugeridos' }}</span>
       </button>
 
       <button
@@ -387,8 +387,8 @@
     <section class="extras-info-banner">
       <mat-icon aria-hidden="true">auto_awesome</mat-icon>
       <p>
-        Gestiona servicios especiales como <strong>Perlas aromatizantes</strong>. Los extras con
-        <strong>Visible para clientes</strong> podrán activarse o quitarse desde la página de Rastreo mientras el pedido siga en estado <strong>Recibido</strong>.
+        Gestiona servicios especiales como <strong>Perlas aromatizantes</strong> y <strong>Servicio a domicilio</strong>.
+        Configura en cada extra si el cliente puede activarlo en Rastreo solo en <strong>Recibido</strong> (antes de lavar) o hasta <strong>Listo</strong> (antes de entregado).
       </p>
     </section>
 
@@ -401,7 +401,7 @@
         <mat-icon aria-hidden="true">auto_awesome</mat-icon>
       </span>
       <h3>Aún no tienes servicios extra</h3>
-      <p>Crea servicios adicionales (fijos por pedido o por kilogramo) o carga "Perlas aromatizantes" en un clic.</p>
+      <p>Crea servicios adicionales o carga los sugeridos (Perlas aromatizantes, Servicio a domicilio y Recolección) en un clic.</p>
       <div class="state-actions">
         <button type="button" class="btn-primary" (click)="abrirNuevoExtra()">
           <mat-icon aria-hidden="true">add</mat-icon>
@@ -413,7 +413,7 @@
           [disabled]="seedingExtras()"
           (click)="cargarExtrasSugeridos()">
           <mat-icon aria-hidden="true">auto_awesome</mat-icon>
-          <span>Cargar Perlas aromatizantes</span>
+          <span>Cargar sugeridos (Perlas y Domicilio)</span>
         </button>
       </div>
     </section>
@@ -449,6 +449,16 @@
             <div class="svc-info">
               <h3 class="svc-name">{{ extra.nombre }}</h3>
               <p class="ext-desc" *ngIf="extra.descripcion">{{ extra.descripcion }}</p>
+              <div class="svc-badges" *ngIf="extra.requiere_direccion || extra.disponible_cliente">
+                <span class="dir-pill" *ngIf="extra.requiere_direccion">
+                  <mat-icon aria-hidden="true">location_on</mat-icon>
+                  <span>Pide dirección</span>
+                </span>
+                <span class="stage-pill" *ngIf="extra.disponible_cliente">
+                  <mat-icon aria-hidden="true">schedule</mat-icon>
+                  <span>{{ extra.etapa_limite_cliente === 'listo' ? 'Editable hasta Listo' : 'Editable solo en Recibido' }}</span>
+                </span>
+              </div>
             </div>
           </div>
 
@@ -471,7 +481,9 @@
               <small>
                 {{
                   extra.disponible_cliente
-                    ? 'El cliente puede activarlo/quitarlo antes de lavado'
+                    ? (extra.etapa_limite_cliente === 'listo'
+                      ? 'El cliente puede solicitarlo/quitarlo hasta que el pedido esté Listo'
+                      : 'El cliente puede activarlo/quitarlo mientras esté en Recibido')
                     : 'Solo disponible para el personal en mostrador'
                 }}
               </small>

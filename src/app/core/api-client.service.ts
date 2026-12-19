@@ -563,7 +563,8 @@ export class ApiClientService {
     orgId: string | null | undefined,
     folio: string,
     extraId: string,
-    habilitado: boolean
+    habilitado: boolean,
+    direccionEntrega?: string | null
   ): Promise<{ ok: boolean; mensaje: string; detalle: T }> {
     const cleanOrg = (orgId || '').trim();
     const cleanFolio = (folio || '').trim();
@@ -571,7 +572,11 @@ export class ApiClientService {
     return fetch(`${this.base}${path}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ extra_id: extraId, habilitado }),
+      body: JSON.stringify({
+        extra_id: extraId,
+        habilitado,
+        ...(direccionEntrega !== undefined ? { direccion_entrega: direccionEntrega } : {}),
+      }),
     }).then(async (r) => {
       const data = (await r.json()) as {
         ok: boolean;

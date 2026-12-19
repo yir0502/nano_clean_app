@@ -76,6 +76,8 @@ export interface OrderCardVm {
   hasDebt: boolean;
   isPaid: boolean;
   descripcionBreve: string;
+  tieneDomicilio: boolean;
+  direccionEntrega: string;
 }
 
 export interface PaginationMeta {
@@ -252,6 +254,13 @@ export class PedidosListComponent implements OnInit, OnDestroy {
       const saldoPendiente = this.toFiniteNumber(pedido.saldo_pendiente);
       const hasDebt = saldoPendiente > 0;
       const isPaid = saldoPendiente === 0 && montoTotal > 0;
+      const direccionEntrega = (pedido.direccion_entrega ?? '').trim();
+      const extras = Array.isArray(pedido.extras_aplicados) ? pedido.extras_aplicados : [];
+      const tieneDomicilio =
+        direccionEntrega.length > 0 ||
+        extras.some(
+          (ex) => Boolean(ex.requiere_direccion) || /domicilio|recolecci/i.test(ex.nombre ?? '')
+        );
       return {
         pedido,
         stage: getPedidoStageMeta(pedido.estado),
@@ -267,6 +276,8 @@ export class PedidosListComponent implements OnInit, OnDestroy {
         hasDebt,
         isPaid,
         descripcionBreve: (pedido.descripcion ?? '').trim(),
+        tieneDomicilio,
+        direccionEntrega,
       };
     });
   });

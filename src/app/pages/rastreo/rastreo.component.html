@@ -195,6 +195,8 @@
       [extrasDisponibles]="pedido()?.extras_disponibles || []"
       [extrasAplicados]="pedido()?.extras_aplicados || []"
       [puedeEditar]="!!pedido()?.puede_editar_extras"
+      [direccionEntrega]="pedido()?.direccion_entrega || null"
+      [direccionCliente]="pedido()?.direccion_cliente || null"
       [togglingId]="togglingExtraId()"
       (toggleExtra)="toggleExtraCliente($event)">
     </app-rastreo-extras>
