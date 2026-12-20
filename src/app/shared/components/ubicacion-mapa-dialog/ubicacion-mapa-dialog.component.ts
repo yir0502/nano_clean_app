@@ -17,18 +17,22 @@ import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import * as L from 'leaflet';
 import { firstValueFrom } from 'rxjs';
 import { ApiClientService } from '../../../core/api-client.service';
-import type { DistanciaMotoInfo } from '../../../core/models';
+import type { DireccionSugerencia, DistanciaMotoInfo } from '../../../core/models';
 import {
   type CoordenadasGps,
+  aplicarNumeroADireccion,
   calcularDistanciaMotoLocal,
   construirUrlGoogleMapsPin,
   construirUrlGoogleMapsRuta,
   coordenadasValidas,
+  extraerNumeroDomicilio,
   formatearCoordenadas,
   formatearDistancia,
+  mismaCalleDireccion,
   normalizarCoordenada,
   obtenerUbicacionDispositivo,
   parsearCoordenadasDesdeTexto,
+  reemplazarNumeroEnDireccion,
 } from '../../../core/ubicacion.helpers';
 
 export interface UbicacionMapaDialogData {
@@ -56,6 +60,20 @@ export interface UbicacionMapaDialogResult {
 const MEXICO_CENTER: [number, number] = [23.6345, -102.5528];
 const MEXICO_ZOOM = 5;
 const ORG_BASE_ZOOM = 14;
+
+function distanciaRectaMetros(
+  a: { lat: number; lng: number },
+  b: { lat: number; lng: number }
+): number {
+  const R = 6371000;
+  const toRad = (deg: number) => (deg * Math.PI) / 180;
+  const dLat = toRad(b.lat - a.lat);
+  const dLng = toRad(b.lng - a.lng);
+  const h =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(a.lat)) * Math.cos(toRad(b.lat)) * Math.sin(dLng / 2) ** 2;
+  return R * 2 * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h));
+}
 
 function crearPinIcon(exacto: boolean): L.DivIcon {
   const color = exacto ? '#059669' : '#0284c7';
@@ -104,12 +122,79 @@ function crearPinIcon(exacto: boolean): L.DivIcon {
               <span>{{ badgeLabel() }}</span>
             </span>
             <span class="umd-coords" *ngIf="tieneCoords()">{{ coordsTexto() }}</span>
+            <button
+              *ngIf="data.permitirActualizarGps && tieneCoords()"
+              type="button"
+              class="umd-detect-btn"
+              [disabled]="detectandoPin()"
+              (click)="detectarDireccionDelPin()">
+              <mat-spinner *ngIf="detectandoPin()" diameter="12"></mat-spinner>
+              <mat-icon *ngIf="!detectandoPin()" aria-hidden="true">refresh</mat-icon>
+              <span>{{ detectandoPin() ? 'Detectando...' : 'Detectar dirección del pin' }}</span>
+            </button>
           </div>
-          <p class="umd-dir" *ngIf="direccionMostrada(); else sinDirTpl">{{ direccionMostrada() }}</p>
-          <ng-template #sinDirTpl>
-            <p class="umd-dir umd-dir--muted">
-              {{ tieneCoords() ? 'Ubicación fijada por coordenadas.' : 'Sin dirección escrita todavía.' }}
-            </p>
+
+          <ng-container *ngIf="data.permitirActualizarGps; else soloLecturaDirTpl">
+            <div class="umd-search-wrap">
+              <div class="umd-search-row">
+                <input
+                  type="text"
+                  class="umd-search-inp"
+                  maxlength="240"
+                  autocomplete="off"
+                  [value]="direccionMostrada()"
+                  (input)="onDireccionInput($event)"
+                  (keydown.enter)="$event.preventDefault(); buscarDireccionEnMapa()"
+                  placeholder="Escribir calle, colonia, ciudad o pegar link..."
+                  aria-label="Dirección o enlace de mapa" />
+                <button
+                  type="button"
+                  class="umd-search-btn"
+                  [disabled]="buscandoDireccion()"
+                  (click)="buscarDireccionEnMapa()"
+                  aria-label="Buscar dirección en el mapa">
+                  <mat-spinner *ngIf="buscandoDireccion() || buscandoSugerencias()" diameter="14"></mat-spinner>
+                  <mat-icon *ngIf="!buscandoDireccion() && !buscandoSugerencias()" aria-hidden="true">search</mat-icon>
+                </button>
+              </div>
+
+              <div class="umd-ac-list" *ngIf="sugerencias().length > 0" role="listbox" aria-label="Sugerencias de dirección">
+                <button
+                  *ngFor="let sug of sugerencias()"
+                  type="button"
+                  class="umd-ac-item"
+                  role="option"
+                  (click)="seleccionarSugerencia(sug)">
+                  <mat-icon aria-hidden="true">location_on</mat-icon>
+                  <span class="umd-ac-txt">
+                    <strong>{{ sug.titulo }}</strong>
+                    <small *ngIf="sug.subtitulo">{{ sug.subtitulo }}</small>
+                  </span>
+                </button>
+              </div>
+            </div>
+
+            <div class="umd-num-row" [class.is-missing]="faltaNumeroDomicilio()">
+              <span class="umd-num-hash" aria-hidden="true">#</span>
+              <input
+                type="text"
+                class="umd-num-inp"
+                maxlength="40"
+                autocomplete="off"
+                [value]="numeroDomicilio()"
+                (input)="onNumeroInput($event)"
+                placeholder="Núm. exterior / interior (ej. 603, #45-B, S/N)"
+                aria-label="Número exterior o interior" />
+            </div>
+          </ng-container>
+
+          <ng-template #soloLecturaDirTpl>
+            <p class="umd-dir" *ngIf="direccionMostrada(); else sinDirTpl">{{ direccionMostrada() }}</p>
+            <ng-template #sinDirTpl>
+              <p class="umd-dir umd-dir--muted">
+                {{ tieneCoords() ? 'Ubicación fijada por coordenadas.' : 'Sin dirección escrita todavía.' }}
+              </p>
+            </ng-template>
           </ng-template>
           <div class="umd-moto-pill" *ngIf="distanciaMotoMostrada() as dm">
             <mat-icon aria-hidden="true">two_wheeler</mat-icon>
@@ -184,14 +269,14 @@ function crearPinIcon(exacto: boolean): L.DivIcon {
 
         <div class="umd-actions">
           <button
-            *ngIf="data.permitirActualizarGps && pinAjustadoManual()"
+            *ngIf="data.permitirActualizarGps && cambiosPendientes()"
             type="button"
             class="umd-btn umd-btn--save"
             [disabled]="guardando() || capturando()"
             (click)="guardarPinActual()">
             <mat-spinner *ngIf="guardando()" diameter="15"></mat-spinner>
             <mat-icon *ngIf="!guardando()" aria-hidden="true">save</mat-icon>
-            <span>{{ guardando() ? 'Guardando...' : 'Guardar punto en el mapa' }}</span>
+            <span>{{ guardando() ? 'Guardando...' : 'Guardar ubicación' }}</span>
           </button>
 
           <a
@@ -279,6 +364,53 @@ function crearPinIcon(exacto: boolean): L.DivIcon {
       &.is-approx { background: #e0f2fe; color: #0369a1; border: 1px solid #7dd3fc; }
     }
     .umd-coords { font-family: var(--font-mono); font-size: 10.5px; color: #64748b; }
+    .umd-detect-btn {
+      display: inline-flex; align-items: center; gap: 4px; padding: 2px 7px; border-radius: 99px;
+      border: 1px solid #bae6fd; background: #f0f9ff; color: #0369a1;
+      font-size: 10.5px; font-weight: 700; cursor: pointer; white-space: nowrap;
+      mat-icon { font-size: 13px; width: 13px; height: 13px; }
+      &:disabled { opacity: .6; cursor: not-allowed; }
+    }
+    .umd-search-wrap { position: relative; display: grid; gap: 4px; margin-top: 2px; }
+    .umd-search-row { display: flex; gap: 5px; align-items: center; }
+    .umd-search-inp {
+      flex: 1; min-width: 0; height: 36px; padding: 0 9px; border-radius: 9px;
+      border: 1px solid #cbd5e1; background: #fff; color: #0f172a; font-size: 12.5px; font-weight: 600; outline: 0;
+      &:focus { border-color: #0284c7; box-shadow: 0 0 0 2px rgba(2, 132, 199, .15); }
+    }
+    .umd-search-btn {
+      width: 36px; height: 36px; flex-shrink: 0; border-radius: 9px; border: 1px solid #0284c7;
+      background: #0284c7; color: #fff; display: grid; place-items: center; cursor: pointer;
+      mat-icon { font-size: 18px; width: 18px; height: 18px; }
+      &:disabled { opacity: .6; cursor: not-allowed; }
+    }
+    .umd-ac-list {
+      max-height: 168px; overflow-y: auto; border: 1px solid #cbd5e1; border-radius: 9px;
+      background: #fff; box-shadow: 0 6px 18px rgba(15, 23, 42, .12); display: grid;
+    }
+    .umd-ac-item {
+      display: flex; align-items: flex-start; gap: 7px; width: 100%; padding: 8px 9px;
+      border: 0; border-bottom: 1px solid #f1f5f9; background: #fff; text-align: left; cursor: pointer;
+      &:last-child { border-bottom: 0; }
+      &:hover { background: #f0f9ff; }
+      mat-icon { font-size: 16px; width: 16px; height: 16px; color: #0284c7; margin-top: 1px; flex-shrink: 0; }
+    }
+    .umd-ac-txt {
+      display: grid; gap: 1px; min-width: 0;
+      strong { font-size: 12px; font-weight: 700; color: #0f172a; line-height: 1.25; }
+      small { font-size: 10.5px; color: #64748b; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    }
+    .umd-num-row {
+      display: flex; align-items: center; gap: 6px; height: 32px; padding: 0 8px;
+      border-radius: 8px; border: 1px solid #cbd5e1; background: #fff;
+      &.is-missing { border-color: #f59e0b; background: #fffbeb; }
+    }
+    .umd-num-hash { font-family: var(--font-mono); font-size: 13px; font-weight: 800; color: #64748b; }
+    .umd-num-inp {
+      flex: 1; min-width: 0; border: 0; background: transparent; outline: 0;
+      font-size: 12px; font-weight: 600; color: #0f172a;
+      &::placeholder { color: #94a3b8; font-weight: 500; }
+    }
     .umd-dir {
       margin: 0; font-size: 12.5px; font-weight: 600; color: #0f172a; line-height: 1.3;
       display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
@@ -367,6 +499,13 @@ export class UbicacionMapaDialogComponent implements AfterViewInit, OnDestroy {
   private resizeObserver: ResizeObserver | null = null;
   private viewDestroyed = false;
   private coordsActualizadas: UbicacionMapaDialogResult | undefined;
+  private sugerenciasTimer: ReturnType<typeof setTimeout> | null = null;
+  private reverseTimer: ReturnType<typeof setTimeout> | null = null;
+  private sugerenciasSeq = 0;
+  private reverseSeq = 0;
+  private ultimoNumeroSincronizado = extraerNumeroDomicilio(this.data.direccion)?.numero ?? '';
+  private usuarioEditoDireccion = false;
+  private coordsDeDireccionEscrita: { lat: number; lng: number } | null = null;
 
   readonly lat = signal<number | null>(
     coordenadasValidas(this.data.lat, this.data.lng) ? normalizarCoordenada(this.data.lat) : null
@@ -375,11 +514,16 @@ export class UbicacionMapaDialogComponent implements AfterViewInit, OnDestroy {
     coordenadasValidas(this.data.lat, this.data.lng) ? normalizarCoordenada(this.data.lng) : null
   );
   readonly direccionMostrada = signal<string>((this.data.direccion || '').trim());
+  readonly numeroDomicilio = signal<string>(this.ultimoNumeroSincronizado);
   readonly esExacto = signal<boolean>(coordenadasValidas(this.data.lat, this.data.lng));
   readonly esAproximado = signal<boolean>(false);
   readonly modoManual = signal<boolean>(false);
   readonly pinAjustadoManual = signal<boolean>(false);
+  readonly cambiosPendientes = signal<boolean>(false);
   readonly buscandoDireccion = signal<boolean>(false);
+  readonly buscandoSugerencias = signal<boolean>(false);
+  readonly detectandoPin = signal<boolean>(false);
+  readonly sugerencias = signal<DireccionSugerencia[]>([]);
   readonly distanciaApi = signal<DistanciaMotoInfo | null>(null);
 
   readonly actualizadaAt = signal<string | null>(this.data.ubicacionActualizadaAt ?? null);
@@ -388,6 +532,12 @@ export class UbicacionMapaDialogComponent implements AfterViewInit, OnDestroy {
   readonly copiado = signal(false);
   readonly mensajeOk = signal<string | null>(null);
   readonly mensajeErr = signal<string | null>(null);
+
+  readonly faltaNumeroDomicilio = computed(() => {
+    const dir = this.direccionMostrada().trim();
+    if (!dir || parsearCoordenadasDesdeTexto(dir)) return false;
+    return !this.numeroDomicilio().trim();
+  });
 
   readonly tieneCoords = computed(() => coordenadasValidas(this.lat(), this.lng()));
   readonly tieneOrigenCoords = computed(() =>
@@ -474,6 +624,14 @@ export class UbicacionMapaDialogComponent implements AfterViewInit, OnDestroy {
 
   ngOnDestroy(): void {
     this.viewDestroyed = true;
+    if (this.sugerenciasTimer) {
+      clearTimeout(this.sugerenciasTimer);
+      this.sugerenciasTimer = null;
+    }
+    if (this.reverseTimer) {
+      clearTimeout(this.reverseTimer);
+      this.reverseTimer = null;
+    }
     this.resizeObserver?.disconnect();
     this.resizeObserver = null;
     if (this.map) {
@@ -610,10 +768,247 @@ export class UbicacionMapaDialogComponent implements AfterViewInit, OnDestroy {
     this.esExacto.set(false);
     this.esAproximado.set(false);
     this.pinAjustadoManual.set(true);
+    this.cambiosPendientes.set(true);
     this.mensajeOk.set(null);
     this.mensajeErr.set(null);
     this.actualizarMarcador(nLat, nLng, false);
     this.map?.panTo([nLat, nLng], { animate: true });
+
+    if (typeof this.api.obtenerDireccionPorCoordenadas !== 'function') return;
+    if (this.reverseTimer) {
+      clearTimeout(this.reverseTimer);
+      this.reverseTimer = null;
+    }
+    const seq = ++this.reverseSeq;
+    this.reverseTimer = setTimeout(async () => {
+      const distEscrita = this.coordsDeDireccionEscrita
+        ? distanciaRectaMetros(this.coordsDeDireccionEscrita, { lat: nLat, lng: nLng })
+        : Infinity;
+      if (this.usuarioEditoDireccion && this.coordsDeDireccionEscrita && distEscrita <= 300) {
+        return;
+      }
+      const dirDet = await this.api.obtenerDireccionPorCoordenadas(nLat, nLng);
+      if (this.viewDestroyed || seq !== this.reverseSeq || !dirDet) return;
+      const prevDir = this.direccionMostrada().trim();
+      const prevNum = this.numeroDomicilio().trim();
+      if (mismaCalleDireccion(prevDir, dirDet) && prevNum) {
+        const combinada = aplicarNumeroADireccion(dirDet, prevNum);
+        this.direccionMostrada.set(combinada);
+      } else {
+        this.direccionMostrada.set(dirDet);
+        const detNum = extraerNumeroDomicilio(dirDet)?.numero ?? '';
+        this.numeroDomicilio.set(detNum);
+        this.ultimoNumeroSincronizado = detNum;
+        this.usuarioEditoDireccion = false;
+        this.coordsDeDireccionEscrita = null;
+      }
+    }, 450);
+  }
+
+  onDireccionInput(event: Event): void {
+    const target = event.target;
+    if (!(target instanceof HTMLInputElement)) return;
+    const raw = target.value;
+    this.direccionMostrada.set(raw);
+    this.usuarioEditoDireccion = true;
+    this.cambiosPendientes.set(true);
+    this.mensajeErr.set(null);
+    this.mensajeOk.set(null);
+
+    const detNum = extraerNumeroDomicilio(raw)?.numero ?? '';
+    this.numeroDomicilio.set(detNum);
+    this.ultimoNumeroSincronizado = detNum;
+
+    if (this.sugerenciasTimer) {
+      clearTimeout(this.sugerenciasTimer);
+      this.sugerenciasTimer = null;
+    }
+
+    const clean = raw.trim();
+    const parsed = parsearCoordenadasDesdeTexto(clean);
+    if (parsed) {
+      this.sugerencias.set([]);
+      this.buscandoSugerencias.set(false);
+      this.lat.set(parsed.lat);
+      this.lng.set(parsed.lng);
+      this.esExacto.set(true);
+      this.esAproximado.set(false);
+      this.pinAjustadoManual.set(false);
+      this.coordsDeDireccionEscrita = parsed;
+      this.renderizarMapa(parsed.lat, parsed.lng, 17, true);
+      return;
+    }
+
+    if (clean.length < 3 || typeof this.api.sugerirDirecciones !== 'function') {
+      this.sugerencias.set([]);
+      this.buscandoSugerencias.set(false);
+      return;
+    }
+
+    const seq = ++this.sugerenciasSeq;
+    this.sugerenciasTimer = setTimeout(async () => {
+      this.buscandoSugerencias.set(true);
+      try {
+        const bias = this.tieneCoords()
+          ? { lat: this.lat()!, lng: this.lng()! }
+          : this.tieneOrigenCoords()
+            ? { lat: this.data.origenLat!, lng: this.data.origenLng! }
+            : undefined;
+        const lista = await this.api.sugerirDirecciones(clean, bias);
+        if (!this.viewDestroyed && seq === this.sugerenciasSeq) {
+          this.sugerencias.set(Array.isArray(lista) ? lista : []);
+        }
+      } finally {
+        if (!this.viewDestroyed && seq === this.sugerenciasSeq) {
+          this.buscandoSugerencias.set(false);
+        }
+      }
+    }, 380);
+  }
+
+  seleccionarSugerencia(sug: DireccionSugerencia): void {
+    if (this.sugerenciasTimer) {
+      clearTimeout(this.sugerenciasTimer);
+      this.sugerenciasTimer = null;
+    }
+    this.sugerenciasSeq += 1;
+    this.sugerencias.set([]);
+    this.buscandoSugerencias.set(false);
+
+    const numPrev =
+      this.numeroDomicilio().trim() ||
+      extraerNumeroDomicilio(this.direccionMostrada(), sug.titulo, sug.subtitulo)?.numero ||
+      '';
+    const baseDir = (sug.direccion_completa || sug.titulo || '').trim();
+    const dirFinal = numPrev ? aplicarNumeroADireccion(baseDir, numPrev) : baseDir;
+    const numFinal = extraerNumeroDomicilio(dirFinal)?.numero ?? numPrev;
+
+    this.direccionMostrada.set(dirFinal);
+    this.numeroDomicilio.set(numFinal);
+    this.ultimoNumeroSincronizado = numFinal;
+    this.usuarioEditoDireccion = true;
+    this.coordsDeDireccionEscrita = { lat: sug.lat, lng: sug.lng };
+
+    this.lat.set(sug.lat);
+    this.lng.set(sug.lng);
+    this.esExacto.set(false);
+    this.esAproximado.set(true);
+    this.pinAjustadoManual.set(true);
+    this.cambiosPendientes.set(true);
+    this.mensajeErr.set(null);
+    this.mensajeOk.set(null);
+    this.renderizarMapa(sug.lat, sug.lng, 17, false);
+  }
+
+  async buscarDireccionEnMapa(): Promise<void> {
+    if (this.sugerenciasTimer) {
+      clearTimeout(this.sugerenciasTimer);
+      this.sugerenciasTimer = null;
+    }
+    this.sugerenciasSeq += 1;
+    this.sugerencias.set([]);
+    this.buscandoSugerencias.set(false);
+    this.mensajeErr.set(null);
+    this.mensajeOk.set(null);
+
+    const dir = this.direccionMostrada().trim();
+    if (!dir) {
+      this.mensajeErr.set('Escribe una dirección o pega un enlace de Google Maps.');
+      return;
+    }
+
+    const parsed = parsearCoordenadasDesdeTexto(dir);
+    if (parsed) {
+      this.lat.set(parsed.lat);
+      this.lng.set(parsed.lng);
+      this.esExacto.set(true);
+      this.esAproximado.set(false);
+      this.pinAjustadoManual.set(false);
+      this.cambiosPendientes.set(true);
+      this.coordsDeDireccionEscrita = parsed;
+      this.renderizarMapa(parsed.lat, parsed.lng, 17, true);
+      this.mensajeOk.set('Coordenadas detectadas. Pulsa "Guardar ubicación" para confirmar.');
+      return;
+    }
+
+    this.buscandoDireccion.set(true);
+    try {
+      const geo = await this.api.geocodificarDireccion(dir);
+      if (this.viewDestroyed) return;
+      if (geo.encontrado && coordenadasValidas(geo.lat, geo.lng)) {
+        const gLat = normalizarCoordenada(geo.lat)!;
+        const gLng = normalizarCoordenada(geo.lng)!;
+        const dirFinal = aplicarNumeroADireccion(dir, this.numeroDomicilio().trim());
+        this.direccionMostrada.set(dirFinal);
+        this.lat.set(gLat);
+        this.lng.set(gLng);
+        this.esExacto.set(geo.aproximado === false);
+        this.esAproximado.set(geo.aproximado !== false);
+        this.pinAjustadoManual.set(true);
+        this.cambiosPendientes.set(true);
+        this.usuarioEditoDireccion = true;
+        this.coordsDeDireccionEscrita = { lat: gLat, lng: gLng };
+        this.buscandoDireccion.set(false);
+        this.renderizarMapa(gLat, gLng, 17, geo.aproximado === false);
+        this.mensajeOk.set('Dirección ubicada. Ajusta el pin si hace falta y guarda.');
+      } else {
+        this.mensajeErr.set('No se encontró esa dirección. Agrega colonia o ciudad, o mueve el pin manualmente.');
+      }
+    } finally {
+      if (!this.viewDestroyed) {
+        this.buscandoDireccion.set(false);
+      }
+    }
+  }
+
+  onNumeroInput(event: Event): void {
+    const target = event.target;
+    if (!(target instanceof HTMLInputElement)) return;
+    const nuevo = target.value;
+    const actualDir = this.direccionMostrada();
+    if (actualDir.trim()) {
+      const actualizada = reemplazarNumeroEnDireccion(actualDir, this.ultimoNumeroSincronizado, nuevo);
+      this.direccionMostrada.set(actualizada);
+    }
+    this.numeroDomicilio.set(nuevo);
+    this.ultimoNumeroSincronizado = nuevo;
+    this.usuarioEditoDireccion = true;
+    this.cambiosPendientes.set(true);
+    this.mensajeOk.set(null);
+  }
+
+  async detectarDireccionDelPin(): Promise<void> {
+    if (!this.tieneCoords() || this.detectandoPin()) return;
+    if (typeof this.api.obtenerDireccionPorCoordenadas !== 'function') return;
+    this.detectandoPin.set(true);
+    this.mensajeErr.set(null);
+    this.mensajeOk.set(null);
+    try {
+      const dirDet = await this.api.obtenerDireccionPorCoordenadas(this.lat()!, this.lng()!);
+      if (this.viewDestroyed) return;
+      if (!dirDet) {
+        this.mensajeErr.set('No se pudo detectar la dirección de este punto.');
+        return;
+      }
+      const prevDir = this.direccionMostrada().trim();
+      const prevNum = this.numeroDomicilio().trim();
+      if (mismaCalleDireccion(prevDir, dirDet) && prevNum) {
+        this.direccionMostrada.set(aplicarNumeroADireccion(dirDet, prevNum));
+      } else {
+        this.direccionMostrada.set(dirDet);
+        const detNum = extraerNumeroDomicilio(dirDet)?.numero ?? '';
+        this.numeroDomicilio.set(detNum);
+        this.ultimoNumeroSincronizado = detNum;
+      }
+      this.usuarioEditoDireccion = false;
+      this.coordsDeDireccionEscrita = null;
+      this.cambiosPendientes.set(true);
+      this.mensajeOk.set('Dirección actualizada según el pin.');
+    } finally {
+      if (!this.viewDestroyed) {
+        this.detectandoPin.set(false);
+      }
+    }
   }
 
   centrarEnPin(): void {
@@ -646,38 +1041,81 @@ export class UbicacionMapaDialogComponent implements AfterViewInit, OnDestroy {
   }
 
   async guardarPinActual(): Promise<void> {
-    if (!this.tieneCoords() || this.guardando()) return;
+    if (this.guardando()) return;
+    this.mensajeErr.set(null);
+    this.mensajeOk.set(null);
+    this.sugerencias.set([]);
+
+    if (!this.tieneCoords()) {
+      const dirTxt = this.direccionMostrada().trim();
+      if (dirTxt) {
+        const parsed = parsearCoordenadasDesdeTexto(dirTxt);
+        if (parsed) {
+          this.lat.set(parsed.lat);
+          this.lng.set(parsed.lng);
+        } else {
+          this.buscandoDireccion.set(true);
+          try {
+            const geo = await this.api.geocodificarDireccion(dirTxt);
+            if (geo.encontrado && coordenadasValidas(geo.lat, geo.lng)) {
+              this.lat.set(normalizarCoordenada(geo.lat)!);
+              this.lng.set(normalizarCoordenada(geo.lng)!);
+            }
+          } finally {
+            if (!this.viewDestroyed) this.buscandoDireccion.set(false);
+          }
+        }
+      }
+    }
+
+    if (!this.tieneCoords()) {
+      this.mensajeErr.set('Primero busca una dirección válida o toca el mapa para fijar el pin.');
+      return;
+    }
+
     const coords: CoordenadasGps = {
       lat: this.lat()!,
       lng: this.lng()!,
       precisionMetros: null,
     };
-    this.mensajeErr.set(null);
-    this.mensajeOk.set(null);
     this.guardando.set(true);
     try {
-      let dirDetectada: string | null = null;
-      if (!this.direccionMostrada() && typeof this.api.obtenerDireccionPorCoordenadas === 'function') {
-        dirDetectada = await this.api.obtenerDireccionPorCoordenadas(coords.lat, coords.lng);
+      let dirFinal = aplicarNumeroADireccion(
+        this.direccionMostrada().trim(),
+        this.numeroDomicilio().trim()
+      );
+      if (!dirFinal && typeof this.api.obtenerDireccionPorCoordenadas === 'function') {
+        const dirDetectada = await this.api.obtenerDireccionPorCoordenadas(coords.lat, coords.lng);
         if (dirDetectada) {
-          this.direccionMostrada.set(dirDetectada);
+          dirFinal = dirDetectada;
         }
       }
-      if (this.data.onGuardarGps) {
-        await this.data.onGuardarGps(coords, dirDetectada);
-      }
+      this.direccionMostrada.set(dirFinal);
+      const detNum = extraerNumeroDomicilio(dirFinal)?.numero ?? this.numeroDomicilio().trim();
+      this.numeroDomicilio.set(detNum);
+      this.ultimoNumeroSincronizado = detNum;
+
       this.coordsActualizadas = {
         lat: coords.lat,
         lng: coords.lng,
         precisionMetros: null,
-        ...(dirDetectada ? { direccionDetectada: dirDetectada } : {}),
+        ...(dirFinal ? { direccionDetectada: dirFinal } : {}),
       };
-      this.actualizadaAt.set(new Date().toISOString());
-      this.esExacto.set(true);
-      this.esAproximado.set(false);
-      this.pinAjustadoManual.set(false);
-      this.actualizarMarcador(coords.lat, coords.lng, true);
-      this.mensajeOk.set('Ubicación guardada correctamente.');
+
+      if (this.data.onGuardarGps) {
+        await this.data.onGuardarGps(coords, dirFinal || null);
+        this.actualizadaAt.set(new Date().toISOString());
+        this.esExacto.set(true);
+        this.esAproximado.set(false);
+        this.pinAjustadoManual.set(false);
+        this.cambiosPendientes.set(false);
+        this.usuarioEditoDireccion = false;
+        this.coordsDeDireccionEscrita = null;
+        this.actualizarMarcador(coords.lat, coords.lng, true);
+        this.mensajeOk.set('Ubicación guardada correctamente.');
+      } else {
+        this.dialogRef.close(this.coordsActualizadas);
+      }
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'No se pudo guardar la ubicación.';
       this.mensajeErr.set(msg);
@@ -714,11 +1152,23 @@ export class UbicacionMapaDialogComponent implements AfterViewInit, OnDestroy {
       this.actualizadaAt.set(new Date().toISOString());
       this.renderizarMapa(coords.lat, coords.lng, 17, true);
 
-      let dirDetectada: string | null = null;
+      let dirFinal = '';
       if (typeof this.api.obtenerDireccionPorCoordenadas === 'function') {
-        dirDetectada = await this.api.obtenerDireccionPorCoordenadas(coords.lat, coords.lng);
+        const dirDetectada = await this.api.obtenerDireccionPorCoordenadas(coords.lat, coords.lng);
         if (dirDetectada) {
-          this.direccionMostrada.set(dirDetectada);
+          const prevDir = this.direccionMostrada().trim();
+          const prevNum = this.numeroDomicilio().trim();
+          if (mismaCalleDireccion(prevDir, dirDetectada) && prevNum) {
+            dirFinal = aplicarNumeroADireccion(dirDetectada, prevNum);
+          } else {
+            dirFinal = dirDetectada;
+            const detNum = extraerNumeroDomicilio(dirFinal)?.numero ?? '';
+            this.numeroDomicilio.set(detNum);
+            this.ultimoNumeroSincronizado = detNum;
+          }
+          this.direccionMostrada.set(dirFinal);
+          this.usuarioEditoDireccion = false;
+          this.coordsDeDireccionEscrita = null;
         }
       }
 
@@ -726,19 +1176,21 @@ export class UbicacionMapaDialogComponent implements AfterViewInit, OnDestroy {
         lat: coords.lat,
         lng: coords.lng,
         precisionMetros: coords.precisionMetros,
-        ...(dirDetectada ? { direccionDetectada: dirDetectada } : {}),
+        ...(dirFinal ? { direccionDetectada: dirFinal } : {}),
       };
       this.capturando.set(false);
 
       if (this.data.onGuardarGps) {
         this.guardando.set(true);
-        await this.data.onGuardarGps(coords, dirDetectada);
+        await this.data.onGuardarGps(coords, dirFinal || null);
+        this.cambiosPendientes.set(false);
         this.mensajeOk.set(
           `Ubicación GPS guardada${coords.precisionMetros != null ? ` (±${coords.precisionMetros} m)` : ''}.`
         );
       } else {
+        this.cambiosPendientes.set(false);
         this.mensajeOk.set(
-          dirDetectada
+          dirFinal
             ? `GPS y dirección detectados${coords.precisionMetros != null ? ` (±${coords.precisionMetros} m)` : ''}.`
             : `GPS capturado${coords.precisionMetros != null ? ` (±${coords.precisionMetros} m)` : ''}.`
         );

@@ -760,14 +760,13 @@ export class PedidosListComponent implements OnInit, OnDestroy {
           origenNombre: suc?.nombre ?? null,
           permitirActualizarGps: Boolean(pedido.cliente_id),
           onGuardarGps: pedido.cliente_id
-            ? async (coords, dirDetectada) => {
+            ? async (coords, dirFinal) => {
+                const dirClean = (dirFinal || '').trim();
                 const patch: { latitud: number; longitud: number; direccion?: string } = {
                   latitud: coords.lat,
                   longitud: coords.lng,
+                  ...(dirClean ? { direccion: dirClean } : {}),
                 };
-                if (dirDetectada && !card.direccionEntrega) {
-                  patch.direccion = dirDetectada;
-                }
                 await this.api.updateCliente(pedido.cliente_id!, patch);
                 this.pedidos.update((list) =>
                   list.map((item) =>
@@ -777,6 +776,12 @@ export class PedidosListComponent implements OnInit, OnDestroy {
                           cliente_lat: coords.lat,
                           cliente_lng: coords.lng,
                           ...(patch.direccion ? { cliente_direccion: patch.direccion } : {}),
+                          ...(patch.direccion &&
+                          item.id === pedido.id &&
+                          (!item.direccion_entrega ||
+                            item.direccion_entrega.trim() === (card.direccionEntrega || '').trim())
+                            ? { direccion_entrega: patch.direccion }
+                            : {}),
                         }
                       : item
                   )

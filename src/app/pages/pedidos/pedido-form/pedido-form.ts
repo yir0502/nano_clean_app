@@ -44,7 +44,12 @@ import {
 } from '../../../core/models';
 import { PedidoActionsService } from '../../../core/pedido-actions.service';
 import { TicketPrintService } from '../../../core/ticket-print.service';
-import { coordenadasValidas, parsearCoordenadasDesdeTexto } from '../../../core/ubicacion.helpers';
+import {
+  aplicarNumeroADireccion,
+  coordenadasValidas,
+  extraerNumeroDomicilio,
+  parsearCoordenadasDesdeTexto,
+} from '../../../core/ubicacion.helpers';
 import {
   ConfirmDialogComponent,
   ConfirmDialogData,
@@ -257,6 +262,7 @@ export class PedidoFormComponent implements OnInit, OnDestroy {
   private teniaCoordsIniciales = false;
   private clientePrevioId: string | null = null;
   private ultimaDireccionSeleccionada = '';
+  private ultimoTextoDireccionEscrito = '';
 
   estadoActual = signal<Pedido['estado']>('recibido');
   sucursalSeleccionada = signal<string>('');
@@ -576,6 +582,9 @@ export class PedidoFormComponent implements OnInit, OnDestroy {
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe((val) => {
         const clean = typeof val === 'string' ? val : '';
+        if (typeof val === 'string') {
+          this.ultimoTextoDireccionEscrito = val;
+        }
         this.direccionEntregaSignal.set(clean);
         const parsed = parsearCoordenadasDesdeTexto(clean);
         if (parsed && (this.entregaLat() !== parsed.lat || this.entregaLng() !== parsed.lng)) {
@@ -1178,6 +1187,7 @@ export class PedidoFormComponent implements OnInit, OnDestroy {
 
     const dirCliente = (cliente.direccion || '').trim();
     if (!this.form.controls.direccion_entrega.value.trim() || cambioCliente) {
+      this.ultimoTextoDireccionEscrito = dirCliente;
       this.form.patchValue({ direccion_entrega: dirCliente });
     }
     if (
@@ -1201,6 +1211,8 @@ export class PedidoFormComponent implements OnInit, OnDestroy {
     this.clientesFiltrados.set([]);
     this.form.patchValue({ cliente_nombre: '', cliente_telefono: '', cliente_id: '' });
     if (!this.isEdit()) {
+      this.ultimoTextoDireccionEscrito = '';
+      this.ultimaDireccionSeleccionada = '';
       this.form.patchValue({ direccion_entrega: '' });
       this.entregaLat.set(null);
       this.entregaLng.set(null);
@@ -1438,8 +1450,15 @@ export class PedidoFormComponent implements OnInit, OnDestroy {
   onDireccionSugeridaSelected(event: MatAutocompleteSelectedEvent): void {
     const sug = event.option.value as DireccionSugerencia | null | undefined;
     if (!sug || typeof sug !== 'object') return;
-    const dir = (sug.direccion_completa || sug.titulo || '').trim();
+    const baseDir = (sug.direccion_completa || sug.titulo || '').trim();
+    const numEscrito = extraerNumeroDomicilio(
+      this.ultimoTextoDireccionEscrito,
+      sug.titulo,
+      sug.subtitulo
+    );
+    const dir = numEscrito ? aplicarNumeroADireccion(baseDir, numEscrito.numero) : baseDir;
     this.ultimaDireccionSeleccionada = dir;
+    this.ultimoTextoDireccionEscrito = dir;
     this.form.controls.direccion_entrega.setValue(dir, { emitEvent: false });
     this.direccionEntregaSignal.set(dir);
     if (coordenadasValidas(sug.lat, sug.lng)) {
@@ -1453,6 +1472,7 @@ export class PedidoFormComponent implements OnInit, OnDestroy {
     const clean = (dir || '').trim();
     if (!clean) return;
     this.ultimaDireccionSeleccionada = clean;
+    this.ultimoTextoDireccionEscrito = clean;
     this.form.controls.direccion_entrega.setValue(clean, { emitEvent: false });
     this.direccionEntregaSignal.set(clean);
     this.direccionesSugeridas.set([]);
@@ -1502,11 +1522,12 @@ export class PedidoFormComponent implements OnInit, OnDestroy {
           lng: suc.longitud ?? null,
           permitirActualizarGps: true,
           abrirMapaDirecto: true,
-          onGuardarGps: async (coords, dirDetectada) => {
+          onGuardarGps: async (coords, dirFinal) => {
+            const dirClean = (dirFinal || '').trim();
             const patch: Partial<Sucursal> = {
               latitud: coords.lat,
               longitud: coords.lng,
-              ...(dirDetectada && !(suc.direccion || '').trim() ? { direccion: dirDetectada } : {}),
+              ...(dirClean ? { direccion: dirClean } : {}),
             };
             const updated = await this.api.updateSucursal(suc.id, patch);
             this.sucursales.update((list) =>
@@ -1566,6 +1587,8 @@ export class PedidoFormComponent implements OnInit, OnDestroy {
       this.teniaExtrasIniciales = extrasInicial.length > 0;
       this.teniaDireccionInicial = (pedido.direccion_entrega || '').trim().length > 0;
       this.teniaCoordsIniciales = coordenadasValidas(pedido.entrega_lat, pedido.entrega_lng);
+      this.ultimoTextoDireccionEscrito = dirInicial;
+      this.ultimaDireccionSeleccionada = dirInicial;
 
       const evidencias = await this.api.listEvidencias(id);
       const fechaLocal =

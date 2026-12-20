@@ -206,11 +206,12 @@ export class SucursalesListadoComponent implements OnInit {
                     lng: sucursal.longitud ?? null,
                     permitirActualizarGps: true,
                     abrirMapaDirecto: true,
-                    onGuardarGps: async (coords, dirDetectada) => {
+                    onGuardarGps: async (coords, dirFinal) => {
+                        const dirClean = (dirFinal || '').trim();
                         const patch: Partial<Sucursal> = {
                             latitud: coords.lat,
                             longitud: coords.lng,
-                            ...(dirDetectada && !(sucursal.direccion || '').trim() ? { direccion: dirDetectada } : {}),
+                            ...(dirClean ? { direccion: dirClean } : {}),
                         };
                         const updated = await this.api.updateSucursal(sucursal.id, patch);
                         this.sucursales.update((list) =>

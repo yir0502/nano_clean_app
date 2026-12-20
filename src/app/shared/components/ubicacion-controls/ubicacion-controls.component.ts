@@ -16,12 +16,16 @@ import { firstValueFrom } from 'rxjs';
 import { ApiClientService } from '../../../core/api-client.service';
 import type { DistanciaMotoInfo } from '../../../core/models';
 import {
+  aplicarNumeroADireccion,
   calcularDistanciaMotoLocal,
   construirUrlGoogleMapsPin,
   coordenadasValidas,
+  extraerNumeroDomicilio,
   formatearDistancia,
+  mismaCalleDireccion,
   obtenerUbicacionDispositivo,
   parsearCoordenadasDesdeTexto,
+  reemplazarNumeroEnDireccion,
   tieneUbicacion,
 } from '../../../core/ubicacion.helpers';
 import {
@@ -52,6 +56,19 @@ export interface UbicacionCoordsEvent {
           </span>
           <button type="button" class="uc-chip-rm" (click)="limpiarCoords()" aria-label="Quitar coordenadas GPS">×</button>
         </span>
+      </div>
+
+      <div class="uc-num-row" *ngIf="mostrarCampoNumero()" [class.is-missing]="!numeroDraft().trim()">
+        <span class="uc-num-hash" aria-hidden="true">#</span>
+        <input
+          type="text"
+          class="uc-num-inp"
+          maxlength="40"
+          autocomplete="off"
+          [value]="numeroDraft()"
+          (input)="onNumeroInput($event)"
+          placeholder="Núm. exterior / interior (ej. 603, #45-B)"
+          aria-label="Número exterior o interior del domicilio" />
       </div>
 
       <div class="uc-btns">
@@ -182,6 +199,17 @@ export interface UbicacionCoordsEvent {
       border: 0; background: none; color: #047857; font-size: 15px; line-height: 1;
       padding: 0 2px; cursor: pointer; font-weight: 800; flex-shrink: 0;
     }
+    .uc-num-row {
+      display: flex; align-items: center; gap: 6px; height: 34px; padding: 0 9px;
+      border-radius: 9px; border: 1px solid #cbd5e1; background: #fff;
+      &.is-missing { border-color: #f59e0b; background: #fffbeb; }
+    }
+    .uc-num-hash { font-family: var(--font-mono); font-size: 13px; font-weight: 800; color: #64748b; }
+    .uc-num-inp {
+      flex: 1; min-width: 0; border: 0; background: transparent; outline: 0;
+      font-size: 12px; font-weight: 600; color: #0f172a;
+      &::placeholder { color: #94a3b8; font-weight: 500; }
+    }
     .uc-btns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
     .uc-btn {
       display: inline-flex; align-items: center; justify-content: center; gap: 5px;
@@ -289,12 +317,21 @@ export class UbicacionControlsComponent {
   readonly resolviendoDireccion = signal(false);
   readonly mostrarInputEnlace = signal(false);
   readonly enlaceDraft = signal('');
+  readonly numeroDraft = signal('');
   readonly ultimaPrecision = signal<number | null>(null);
   readonly error = signal<string | null>(null);
   readonly okMsg = signal<string | null>(null);
 
+  private ultimoNumeroAplicado = '';
+  private ultimoDirEmitida: string | null = null;
   private readonly distanciaCache = new Map<string, DistanciaMotoInfo>();
   readonly distanciaApi = signal<DistanciaMotoInfo | null>(null);
+
+  readonly mostrarCampoNumero = computed(() => {
+    const dir = (this.direccion() || '').trim();
+    if (!dir) return false;
+    return !parsearCoordenadasDesdeTexto(dir);
+  });
 
   readonly tieneCoords = computed(() => coordenadasValidas(this.lat(), this.lng()));
   readonly tieneOrigenCoords = computed(() => coordenadasValidas(this.origenLat(), this.origenLng()));
@@ -330,6 +367,17 @@ export class UbicacionControlsComponent {
   });
 
   constructor() {
+    effect(() => {
+      const dirActual = (this.direccion() || '').trim();
+      if (this.ultimoDirEmitida !== null && dirActual === this.ultimoDirEmitida) {
+        return;
+      }
+      this.ultimoDirEmitida = null;
+      const numDet = extraerNumeroDomicilio(dirActual)?.numero ?? '';
+      this.numeroDraft.set(numDet);
+      this.ultimoNumeroAplicado = numDet;
+    });
+
     effect(() => {
       const dLat = this.lat();
       const dLng = this.lng();
@@ -392,8 +440,18 @@ export class UbicacionControlsComponent {
       let dirResuelta: string | null = null;
       if (typeof this.api?.obtenerDireccionPorCoordenadas === 'function') {
         this.resolviendoDireccion.set(true);
-        dirResuelta = await this.api.obtenerDireccionPorCoordenadas(coords.lat, coords.lng);
-        if (dirResuelta) {
+        const rawDir = await this.api.obtenerDireccionPorCoordenadas(coords.lat, coords.lng);
+        if (rawDir) {
+          const prevDir = (this.direccion() || '').trim();
+          const prevNum = this.numeroDraft().trim();
+          dirResuelta =
+            mismaCalleDireccion(prevDir, rawDir) && prevNum
+              ? aplicarNumeroADireccion(rawDir, prevNum)
+              : rawDir;
+          this.ultimoDirEmitida = dirResuelta;
+          const numFinal = extraerNumeroDomicilio(dirResuelta)?.numero ?? '';
+          this.numeroDraft.set(numFinal);
+          this.ultimoNumeroAplicado = numFinal;
           this.direccionDetectada.emit(dirResuelta);
         }
       }
@@ -423,6 +481,19 @@ export class UbicacionControlsComponent {
   toggleInputEnlace(): void {
     this.mostrarInputEnlace.update((v) => !v);
     this.error.set(null);
+  }
+
+  onNumeroInput(event: Event): void {
+    const target = event.target;
+    if (!(target instanceof HTMLInputElement)) return;
+    const nuevoVal = target.value;
+    const dirActual = (this.direccion() || '').trim();
+    if (!dirActual) return;
+    const nuevaDir = reemplazarNumeroEnDireccion(dirActual, this.ultimoNumeroAplicado, nuevoVal);
+    this.numeroDraft.set(nuevoVal);
+    this.ultimoNumeroAplicado = nuevoVal;
+    this.ultimoDirEmitida = nuevaDir;
+    this.direccionDetectada.emit(nuevaDir);
   }
 
   onEnlaceInput(event: Event): void {
@@ -476,14 +547,19 @@ export class UbicacionControlsComponent {
         lng: res.lng,
         precisionMetros: res.precisionMetros,
       });
-      if (res.direccionDetectada) {
-        this.direccionDetectada.emit(res.direccionDetectada);
+      if (res.direccionDetectada && res.direccionDetectada.trim()) {
+        const dirClean = res.direccionDetectada.trim();
+        this.ultimoDirEmitida = null;
+        this.direccionDetectada.emit(dirClean);
       } else if (
         !(this.direccion() || '').trim() &&
         typeof this.api?.obtenerDireccionPorCoordenadas === 'function'
       ) {
         const dir = await this.api.obtenerDireccionPorCoordenadas(res.lat, res.lng);
-        if (dir) this.direccionDetectada.emit(dir);
+        if (dir) {
+          this.ultimoDirEmitida = null;
+          this.direccionDetectada.emit(dir);
+        }
       }
     }
   }

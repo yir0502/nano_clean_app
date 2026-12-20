@@ -135,6 +135,269 @@ export function parsearCoordenadasDesdeTexto(texto: string | null | undefined): 
   return null;
 }
 
+const STREET_TYPE_WORDS = new Set([
+  'calle',
+  'av',
+  'avenida',
+  'priv',
+  'privada',
+  'blvd',
+  'boulevard',
+  'cerrada',
+  'andador',
+  'callejon',
+  'prol',
+  'prolongacion',
+  'manzana',
+  'mz',
+  'lote',
+  'lt',
+  'km',
+  'cp',
+  'no',
+  'num',
+]);
+
+const NON_LOCATION_WORDS = new Set([
+  'norte',
+  'sur',
+  'este',
+  'oeste',
+  'oriente',
+  'poniente',
+  'ote',
+  'pte',
+  'de',
+  'del',
+  'la',
+  'las',
+  'los',
+  'el',
+  'enero',
+  'febrero',
+  'marzo',
+  'abril',
+  'mayo',
+  'junio',
+  'julio',
+  'agosto',
+  'septiembre',
+  'octubre',
+  'noviembre',
+  'diciembre',
+]);
+
+function normalizarTextoGeo(texto: string): string {
+  return texto
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/\./g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function limpiarPrefijoNumero(numeroRaw: string | null | undefined): string {
+  const limpio = String(numeroRaw ?? '').trim();
+  if (!limpio) return '';
+  if (/^(?:s\s*\/\s*n|sin\s+n[uú]mero)$/i.test(limpio)) return 'S/N';
+  return limpio.replace(/^(?:#|no\.?|n[uú]m\.?|n°)\s*/i, '').trim();
+}
+
+function parecePrefijoSoloVia(prefijo: string): boolean {
+  const tokens = normalizarTextoGeo(prefijo).split(' ').filter(Boolean);
+  if (tokens.length === 0) return true;
+  if (tokens.length === 1 && STREET_TYPE_WORDS.has(tokens[0])) return true;
+  const ultimo = tokens[tokens.length - 1];
+  if (ultimo === 'cp' || ultimo === 'km') return true;
+  return false;
+}
+
+function numeroYaEnReferencia(
+  numero: string,
+  calleParte: string,
+  calleReferencia?: string | null
+): boolean {
+  if (!calleReferencia) return false;
+  const digitosBase = (numero.match(/^\d+/) || [''])[0];
+  if (!digitosBase) return false;
+  const refNorm = normalizarTextoGeo(calleReferencia);
+  const reRef = new RegExp(`(?<!\\d)${digitosBase}(?!\\d)`);
+  if (!reRef.test(refNorm)) return false;
+  const reParte = new RegExp(`(?<!\\d)${digitosBase}(?!\\d)`, 'g');
+  const ocurrencias = (calleParte.match(reParte) || []).length;
+  return ocurrencias <= 1;
+}
+
+export function extraerNumeroDomicilio(
+  texto: string | null | undefined,
+  calleReferencia?: string | null,
+  subtitulo?: string | null
+): { numero: string; sinNumero: string } | null {
+  const raw = String(texto ?? '').trim();
+  if (!raw || parsearCoordenadasDesdeTexto(raw)) return null;
+
+  const comaIdx = raw.indexOf(',');
+  const calleParte = (comaIdx >= 0 ? raw.slice(0, comaIdx) : raw).trim();
+  const restoComas = comaIdx >= 0 ? raw.slice(comaIdx) : '';
+  if (!calleParte) return null;
+
+  // Regla 1: marcador explícito (#, No., Núm., Num., N°)
+  const reExplicito =
+    /(?:^|\s)((?:#|no\.?|n[uú]m\.?|n°)\s*(\d{1,5}[a-z]?(?:-[\da-z]+)?(?:\s+(?:bis|(?:int\.?|interior|depto\.?|dpto\.?|local|loc\.?|piso|lt\.?|lote)\s*[\da-z-]+))?))(?=$|\s|,)/i;
+  const mExp = calleParte.match(reExplicito);
+  if (mExp && mExp.index !== undefined) {
+    const antes = calleParte.slice(0, mExp.index).trim();
+    const antesNorm = normalizarTextoGeo(antes);
+    if (!/\b(?:cp|km)$/.test(antesNorm)) {
+      const numero = limpiarPrefijoNumero(mExp[2]);
+      if (numero && !numeroYaEnReferencia(numero, calleParte, calleReferencia)) {
+        const despues = calleParte.slice(mExp.index + mExp[0].length).trim();
+        const sinCalle = [antes, despues].filter(Boolean).join(' ').replace(/\s+/g, ' ').trim();
+        return { numero, sinNumero: `${sinCalle}${restoComas}`.trim() };
+      }
+      return null;
+    }
+  }
+
+  // Regla 2: S/N o sin número
+  const reSN = /(?:^|\s)(s\s*\/\s*n|sin\s+n[uú]mero)(?=$|\s|,)/i;
+  const mSn = calleParte.match(reSN);
+  if (mSn && mSn.index !== undefined) {
+    const antes = calleParte.slice(0, mSn.index).trim();
+    const despues = calleParte.slice(mSn.index + mSn[0].length).trim();
+    const sinCalle = [antes, despues].filter(Boolean).join(' ').replace(/\s+/g, ' ').trim();
+    return { numero: 'S/N', sinNumero: `${sinCalle}${restoComas}`.trim() };
+  }
+
+  // Regla 3: número al final de calleParte o antes de col./barrio/fracc./cp/subtítulo
+  const reFinal =
+    /^(.+?)\s+(\d{1,5}[a-z]?(?:-[\da-z]+)?(?:\s+(?:bis|(?:int\.?|interior|depto\.?|dpto\.?|local|loc\.?|piso|lt\.?|lote)\s*[\da-z-]+))?)$/i;
+  const mFinal = calleParte.match(reFinal);
+  if (mFinal) {
+    const antes = mFinal[1].trim();
+    const numero = limpiarPrefijoNumero(mFinal[2]);
+    if (!parecePrefijoSoloVia(antes) && !numeroYaEnReferencia(numero, calleParte, calleReferencia)) {
+      return { numero, sinNumero: `${antes}${restoComas}`.trim() };
+    }
+  }
+
+  const reIntermedio =
+    /^(.+?)\s+(\d{1,5}[a-z]?(?:-[\da-z]+)?(?:\s+(?:bis|(?:int\.?|interior|depto\.?|dpto\.?|local|loc\.?|piso|lt\.?|lote)\s*[\da-z-]+))?)\s+(.+)$/i;
+  const mInter = calleParte.match(reIntermedio);
+  if (mInter) {
+    const antes = mInter[1].trim();
+    const numero = limpiarPrefijoNumero(mInter[2]);
+    const despues = mInter[3].trim();
+    const primeraDespues = normalizarTextoGeo(despues.split(/\s+/)[0] || '');
+    const esColoniaOCp = /^(?:col|colonia|barrio|fracc|fraccionamiento|cp)$/.test(primeraDespues);
+    let esDeSubtitulo = false;
+    if (!esColoniaOCp && subtitulo && primeraDespues.length >= 3 && !NON_LOCATION_WORDS.has(primeraDespues)) {
+      const subTokens = new Set(normalizarTextoGeo(subtitulo).split(/[\s,]+/).filter(Boolean));
+      esDeSubtitulo = subTokens.has(primeraDespues);
+    }
+    if (
+      (esColoniaOCp || esDeSubtitulo) &&
+      !parecePrefijoSoloVia(antes) &&
+      !numeroYaEnReferencia(numero, calleParte, calleReferencia)
+    ) {
+      return { numero, sinNumero: `${antes} ${despues}${restoComas}`.trim() };
+    }
+  }
+
+  return null;
+}
+
+export function aplicarNumeroADireccion(
+  direccion: string,
+  numeroRaw: string | null | undefined
+): string {
+  const dir = String(direccion ?? '').trim();
+  const num = limpiarPrefijoNumero(numeroRaw);
+  if (!dir || !num) return dir.slice(0, 240);
+
+  const comaIdx = dir.indexOf(',');
+  const calleParte = (comaIdx >= 0 ? dir.slice(0, comaIdx) : dir).trim();
+  const restoComas = comaIdx >= 0 ? dir.slice(comaIdx) : '';
+  if (!calleParte) return dir.slice(0, 240);
+
+  const calleNorm = normalizarTextoGeo(calleParte).replace(/#\s*/g, '').replace(/\bno\s+/g, '');
+  const numNorm = normalizarTextoGeo(num).replace(/#\s*/g, '').replace(/\bno\s+/g, '');
+  const esc = numNorm.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const reExiste = new RegExp(`(?:^|\\s)${esc}(?:$|\\s)`);
+  if (reExiste.test(calleNorm)) {
+    return dir.slice(0, 240);
+  }
+  return `${calleParte} ${num}${restoComas}`.trim().slice(0, 240);
+}
+
+export function reemplazarNumeroEnDireccion(
+  direccion: string,
+  numeroAnterior: string | null | undefined,
+  numeroNuevo: string | null | undefined
+): string {
+  const dir = String(direccion ?? '').trim();
+  if (!dir) return '';
+  const comaIdx = dir.indexOf(',');
+  let calleParte = (comaIdx >= 0 ? dir.slice(0, comaIdx) : dir).trim();
+  const restoComas = comaIdx >= 0 ? dir.slice(comaIdx) : '';
+
+  const prevClean = limpiarPrefijoNumero(numeroAnterior);
+  const nextClean = limpiarPrefijoNumero(numeroNuevo);
+
+  if (prevClean) {
+    if (prevClean === 'S/N') {
+      calleParte = calleParte.replace(/\s+(?:s\s*\/\s*n|sin\s+n[uú]mero)$/i, '').trim();
+    } else {
+      const esc = prevClean.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const rePrev = new RegExp(`\\s+(?:(?:#|no\\.?|n[uú]m\\.?|n°)\\s*)?${esc}$`, 'i');
+      if (rePrev.test(calleParte)) {
+        calleParte = calleParte.replace(rePrev, '').trim();
+      } else {
+        const rePrevMid = new RegExp(
+          `(?:^|\\s)(?:(?:#|no\\.?|n[uú]m\\.?|n°)\\s*)?${esc}(?=\\s|$)`,
+          'i'
+        );
+        if (rePrevMid.test(calleParte)) {
+          calleParte = calleParte.replace(rePrevMid, ' ').replace(/\s+/g, ' ').trim();
+        }
+      }
+    }
+  }
+
+  const base = `${calleParte}${restoComas}`.trim();
+  return (nextClean ? aplicarNumeroADireccion(base, nextClean) : base).trim().slice(0, 240);
+}
+
+function normalizarNombreCalle(dir: string | null | undefined): string {
+  const raw = String(dir ?? '').trim();
+  if (!raw) return '';
+  const comaIdx = raw.indexOf(',');
+  const calleParte = (comaIdx >= 0 ? raw.slice(0, comaIdx) : raw).trim();
+  const det = extraerNumeroDomicilio(calleParte);
+  const sinNum = (det ? det.sinNumero : calleParte).trim();
+  const norm = normalizarTextoGeo(sinNum)
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return norm
+    .replace(
+      /^(?:(?:calle|av|avenida|prolongacion|prol|blvd|boulevard|privada|priv|cerrada|callejon|andador)\s+)+/,
+      ''
+    )
+    .trim();
+}
+
+export function mismaCalleDireccion(
+  dirA: string | null | undefined,
+  dirB: string | null | undefined
+): boolean {
+  const a = normalizarNombreCalle(dirA);
+  const b = normalizarNombreCalle(dirB);
+  if (!a || !b) return false;
+  return a === b;
+}
+
 function resolverQueryDestino(dest: UbicacionDestino): { query: string; conCoords: boolean } | null {
   if (coordenadasValidas(dest.lat, dest.lng)) {
     const lat = normalizarCoordenada(dest.lat)!;

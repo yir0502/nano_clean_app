@@ -399,13 +399,16 @@ export class ClientesComponent implements OnInit, AfterViewInit, OnDestroy {
           lng: cliente.longitud ?? null,
           ubicacionActualizadaAt: cliente.ubicacion_actualizada_at ?? null,
           permitirActualizarGps: true,
-          onGuardarGps: async (coords) => {
-            const updated = await this.api.updateCliente(cliente.id, {
+          onGuardarGps: async (coords, dirFinal) => {
+            const dirClean = (dirFinal || '').trim();
+            const patch: Partial<Cliente> = {
               latitud: coords.lat,
               longitud: coords.lng,
-            });
+              ...(dirClean ? { direccion: dirClean } : {}),
+            };
+            const updated = await this.api.updateCliente(cliente.id, patch);
             this.items.update((list) =>
-              list.map((c) => (c.id === cliente.id ? { ...c, ...updated } : c))
+              list.map((c) => (c.id === cliente.id ? { ...c, ...updated, ...patch } : c))
             );
           },
         },

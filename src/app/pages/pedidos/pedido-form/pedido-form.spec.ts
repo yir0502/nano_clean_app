@@ -1229,5 +1229,48 @@ describe('PedidoFormComponent', () => {
         'Ubicación guardada en Jair Santana'
       );
     });
+
+    it('conserva el numero exterior al elegir sugerencia sin numero y sincroniza el campo # de ubicacion-controls', async () => {
+      await setupComponent();
+      const host = getHost();
+      const dirInput = queryRequired<HTMLInputElement>(host, '#pf-direccion-entrega');
+
+      setInput(dirInput, '6 poniente 603');
+      // Simula selección de mat-autocomplete donde el control cambia al objeto antes de emitir optionSelected
+      const sugSinNum = {
+        titulo: 'Calle 6 Poniente',
+        subtitulo: 'Chilapa de Álvarez, Guerrero',
+        direccion_completa: 'Calle 6 Poniente, Chilapa de Álvarez, Guerrero',
+        lat: 17.5964,
+        lng: -99.181,
+        fuente: 'photon' as const,
+      };
+      component.onDireccionSugeridaSelected({
+        option: { value: sugSinNum },
+      } as never);
+      fixture.detectChanges();
+      await flushAsync();
+
+      expect(dirInput.value).toBe('Calle 6 Poniente 603, Chilapa de Álvarez, Guerrero');
+      expect(component.form.controls.direccion_entrega.value).toBe(
+        'Calle 6 Poniente 603, Chilapa de Álvarez, Guerrero'
+      );
+
+      // Dirección detectada por GPS sin número -> usuario captura "45" en .uc-num-inp
+      component.onDireccionDetectadaPorGps('Calle Progreso, Chilapa de Álvarez, Guerrero');
+      fixture.detectChanges();
+      await flushAsync();
+
+      const numInput = queryRequired<HTMLInputElement>(host, '.uc-num-inp');
+      expect(numInput.value).toBe('');
+      setInput(numInput, '45');
+      fixture.detectChanges();
+      await flushAsync();
+
+      expect(dirInput.value).toBe('Calle Progreso 45, Chilapa de Álvarez, Guerrero');
+      expect(component.form.controls.direccion_entrega.value).toBe(
+        'Calle Progreso 45, Chilapa de Álvarez, Guerrero'
+      );
+    });
   });
 });

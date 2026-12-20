@@ -231,13 +231,16 @@ export class ClienteHistorialComponent implements OnInit {
           lng: cli.longitud ?? null,
           ubicacionActualizadaAt: cli.ubicacion_actualizada_at ?? null,
           permitirActualizarGps: true,
-          onGuardarGps: async (coords) => {
-            const updated = await this.api.updateCliente(cli.id, {
+          onGuardarGps: async (coords, dirFinal) => {
+            const dirClean = (dirFinal || '').trim();
+            const patch: Partial<Cliente> = {
               latitud: coords.lat,
               longitud: coords.lng,
-            });
+              ...(dirClean ? { direccion: dirClean } : {}),
+            };
+            const updated = await this.api.updateCliente(cli.id, patch);
             this.data.update((curr) =>
-              curr ? { ...curr, cliente: { ...curr.cliente, ...updated } } : curr
+              curr ? { ...curr, cliente: { ...curr.cliente, ...updated, ...patch } } : curr
             );
             this.snackBar.open('Ubicación GPS del cliente guardada', 'OK', { duration: 2500 });
           },

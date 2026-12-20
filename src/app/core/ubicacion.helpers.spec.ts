@@ -1,14 +1,18 @@
 import {
+  aplicarNumeroADireccion,
   calcularDistanciaMotoLocal,
   construirUrlGoogleMapsPin,
   construirUrlGoogleMapsRuta,
   construirUrlMapaEmbedGoogle,
   construirUrlMapaEmbedOsm,
   coordenadasValidas,
+  extraerNumeroDomicilio,
   formatearCoordenadas,
   formatearDistancia,
+  mismaCalleDireccion,
   normalizarCoordenada,
   parsearCoordenadasDesdeTexto,
+  reemplazarNumeroEnDireccion,
   tieneUbicacion,
 } from './ubicacion.helpers';
 
@@ -75,5 +79,53 @@ describe('ubicacion.helpers', () => {
     expect(local.tipo).toBe('estimada');
     expect(local.distancia_km).toBeGreaterThan(2);
     expect(local.tiempo_moto_min).toBeGreaterThanOrEqual(4);
+  });
+
+  it('extrae, aplica, reemplaza numeros de domicilio mexicanos y compara calles', () => {
+    expect(extraerNumeroDomicilio('6 Poniente 603')).toEqual({ numero: '603', sinNumero: '6 Poniente' });
+    expect(extraerNumeroDomicilio('6 Poniente')).toBeNull();
+    expect(extraerNumeroDomicilio('Calle 6')).toBeNull();
+    expect(extraerNumeroDomicilio('Calle 6 #15')).toEqual({ numero: '15', sinNumero: 'Calle 6' });
+    expect(extraerNumeroDomicilio('Calle 11 Norte 24')).toEqual({ numero: '24', sinNumero: 'Calle 11 Norte' });
+    expect(extraerNumeroDomicilio('Calle Progreso 45')).toEqual({ numero: '45', sinNumero: 'Calle Progreso' });
+    expect(extraerNumeroDomicilio('Calle Progreso #45-B Int. 2, Centro')).toEqual({
+      numero: '45-B Int. 2',
+      sinNumero: 'Calle Progreso, Centro',
+    });
+    expect(extraerNumeroDomicilio('Av. 20 de Noviembre 120')).toEqual({
+      numero: '120',
+      sinNumero: 'Av. 20 de Noviembre',
+    });
+    expect(extraerNumeroDomicilio('Calle Hidalgo S/N')).toEqual({
+      numero: 'S/N',
+      sinNumero: 'Calle Hidalgo',
+    });
+    expect(extraerNumeroDomicilio('Calle Progreso, C.P. 41100')).toBeNull();
+    expect(extraerNumeroDomicilio('6 poniente', 'Calle 6 Poniente')).toBeNull();
+    expect(extraerNumeroDomicilio('6 poniente 603', 'Calle 6 Poniente', 'Chilapa de Álvarez, Guerrero')).toEqual({
+      numero: '603',
+      sinNumero: '6 poniente',
+    });
+
+    expect(aplicarNumeroADireccion('Calle Progreso, Chilapa de Álvarez, Guerrero', '45')).toBe(
+      'Calle Progreso 45, Chilapa de Álvarez, Guerrero'
+    );
+    expect(aplicarNumeroADireccion('Calle Progreso 45, Chilapa de Álvarez, Guerrero', '45')).toBe(
+      'Calle Progreso 45, Chilapa de Álvarez, Guerrero'
+    );
+
+    let dir = 'Calle Progreso, Chilapa de Álvarez, Guerrero';
+    dir = reemplazarNumeroEnDireccion(dir, '', '4');
+    expect(dir).toBe('Calle Progreso 4, Chilapa de Álvarez, Guerrero');
+    dir = reemplazarNumeroEnDireccion(dir, '4', '45');
+    expect(dir).toBe('Calle Progreso 45, Chilapa de Álvarez, Guerrero');
+    dir = reemplazarNumeroEnDireccion(dir, '45', '45-B');
+    expect(dir).toBe('Calle Progreso 45-B, Chilapa de Álvarez, Guerrero');
+    dir = reemplazarNumeroEnDireccion(dir, '45-B', '');
+    expect(dir).toBe('Calle Progreso, Chilapa de Álvarez, Guerrero');
+
+    expect(mismaCalleDireccion('6 Poniente 603', 'Prolongación 6 Poniente, Chilapa')).toBeTrue();
+    expect(mismaCalleDireccion('Calle Progreso 45', 'Calle Progreso, Chilapa de Álvarez, Guerrero')).toBeTrue();
+    expect(mismaCalleDireccion('Calle Tezozómoc, CDMX', 'Prolongación 6 Poniente, Chilapa')).toBeFalse();
   });
 });
