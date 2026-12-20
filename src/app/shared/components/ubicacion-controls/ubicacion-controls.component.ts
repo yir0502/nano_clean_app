@@ -1,12 +1,25 @@
 import { CommonModule } from '@angular/common';
-import { ChangeDetectionStrategy, Component, computed, inject, input, output, signal } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  effect,
+  inject,
+  input,
+  output,
+  signal,
+} from '@angular/core';
 import { MatDialog, MatDialogModule } from '@angular/material/dialog';
 import { MatIconModule } from '@angular/material/icon';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { firstValueFrom } from 'rxjs';
+import { ApiClientService } from '../../../core/api-client.service';
+import type { DistanciaMotoInfo } from '../../../core/models';
 import {
+  calcularDistanciaMotoLocal,
   construirUrlGoogleMapsPin,
   coordenadasValidas,
+  formatearDistancia,
   obtenerUbicacionDispositivo,
   parsearCoordenadasDesdeTexto,
   tieneUbicacion,
@@ -49,7 +62,7 @@ export interface UbicacionCoordsEvent {
           (click)="capturarGps()">
           <mat-spinner *ngIf="capturando()" diameter="14"></mat-spinner>
           <mat-icon *ngIf="!capturando()" aria-hidden="true">my_location</mat-icon>
-          <span>{{ capturando() ? 'Ubicando...' : 'Mi GPS' }}</span>
+          <span>{{ textoBtnGps() }}</span>
         </button>
 
         <button
@@ -91,6 +104,61 @@ export interface UbicacionCoordsEvent {
           placeholder="Pega enlace de Google Maps o lat, lng" />
         <button type="button" class="uc-paste-ok" (click)="aplicarEnlace()">Detectar</button>
       </div>
+
+      <div class="uc-moto-card" *ngIf="distanciaMotoMostrada() as dm">
+        <span class="uc-moto-ico">
+          <mat-icon aria-hidden="true">two_wheeler</mat-icon>
+        </span>
+        <div class="uc-moto-info">
+          <strong>{{ formatearDist(dm.distancia_metros) }} · ~{{ dm.tiempo_moto_min }} min en moto</strong>
+          <small>
+            {{ origenNombre() ? 'Desde ' + origenNombre() : 'Desde tu sucursal' }}
+            · {{ dm.tipo === 'ruta' ? 'Ruta por calle' : 'Estimado' }}
+          </small>
+        </div>
+      </div>
+
+      <div
+        class="uc-origin-banner"
+        *ngIf="tieneCoords() && !tieneOrigenCoords() && permitirConfigurarOrigen()">
+        <span class="uc-origin-txt">
+          <mat-icon aria-hidden="true">store</mat-icon>
+          <span>Fija la ubicación de {{ origenNombre() || 'tu sucursal' }} para ver distancia y tiempo en moto.</span>
+        </span>
+        <button type="button" class="uc-origin-btn" (click)="configurarOrigen.emit()">
+          Fijar sucursal
+        </button>
+      </div>
+
+      <ng-container *ngIf="puedeGuardarDirecto() && hayUbicacion()">
+        <div class="uc-saved-pill" *ngIf="ubicacionGuardada(); else guardarBtnTpl" role="status">
+          <mat-icon aria-hidden="true">check_circle</mat-icon>
+          <span>Ubicación guardada en {{ clienteNombreCorto() }}</span>
+        </div>
+        <ng-template #guardarBtnTpl>
+          <button
+            type="button"
+            class="uc-save-btn"
+            [disabled]="guardandoUbicacion()"
+            (click)="guardarUbicacion.emit()">
+            <mat-spinner *ngIf="guardandoUbicacion()" diameter="15"></mat-spinner>
+            <mat-icon *ngIf="!guardandoUbicacion()" aria-hidden="true">bookmark_added</mat-icon>
+            <span>
+              {{
+                guardandoUbicacion()
+                  ? 'Guardando ubicación...'
+                  : 'Guardar ubicación en ' + clienteNombreCorto()
+              }}
+            </span>
+          </button>
+        </ng-template>
+      </ng-container>
+
+      <span
+        class="uc-msg uc-msg--info"
+        *ngIf="!puedeGuardarDirecto() && mostrarAvisoNuevoCliente() && hayUbicacion()">
+        Se asignará automáticamente al guardar este pedido.
+      </span>
 
       <span class="uc-msg uc-msg--err" *ngIf="error()" role="alert">{{ error() }}</span>
       <span class="uc-msg uc-msg--ok" *ngIf="okMsg()" role="status">{{ okMsg() }}</span>
@@ -139,7 +207,49 @@ export interface UbicacionCoordsEvent {
       height: 36px; padding: 0 12px; border-radius: 9px; border: 0;
       background: #0284c7; color: #fff; font-size: 12px; font-weight: 700; cursor: pointer;
     }
+    .uc-moto-card {
+      display: flex; align-items: center; gap: 9px; padding: 8px 10px; border-radius: 10px;
+      background: #f0f9ff; border: 1px solid #7dd3fc; color: #0c4a6e;
+    }
+    .uc-moto-ico {
+      width: 30px; height: 30px; border-radius: 8px; background: #0284c7; color: #fff;
+      display: grid; place-items: center; flex-shrink: 0;
+      mat-icon { font-size: 17px; width: 17px; height: 17px; }
+    }
+    .uc-moto-info {
+      display: grid; gap: 1px; min-width: 0;
+      strong { font-size: 12.5px; font-weight: 800; color: #0f172a; line-height: 1.2; }
+      small { font-size: 11px; color: #0369a1; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    }
+    .uc-origin-banner {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+      padding: 7px 10px; border-radius: 10px; background: #fffbeb; border: 1px solid #fde68a; color: #92400e;
+      font-size: 11.5px; font-weight: 600;
+    }
+    .uc-origin-txt {
+      display: flex; align-items: center; gap: 5px; flex: 1; min-width: 170px; line-height: 1.3;
+      mat-icon { font-size: 16px; width: 16px; height: 16px; flex-shrink: 0; color: #d97706; }
+    }
+    .uc-origin-btn {
+      height: 30px; padding: 0 10px; border-radius: 8px; border: 1px solid #f59e0b;
+      background: #fff; color: #b45309; font-size: 11.5px; font-weight: 700; cursor: pointer; white-space: nowrap;
+    }
+    .uc-save-btn {
+      width: 100%; min-height: 38px; padding: 0 12px; border-radius: 10px; border: 0;
+      background: #0284c7; color: #fff; font-size: 12.5px; font-weight: 700;
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px; cursor: pointer;
+      mat-icon { font-size: 17px; width: 17px; height: 17px; flex-shrink: 0; }
+      &:disabled { opacity: .65; cursor: not-allowed; }
+    }
+    .uc-saved-pill {
+      display: flex; align-items: center; justify-content: center; gap: 6px;
+      padding: 7px 10px; border-radius: 10px;
+      background: #ecfdf5; border: 1px solid #86efac; color: #047857;
+      font-size: 12px; font-weight: 700;
+      mat-icon { font-size: 16px; width: 16px; height: 16px; flex-shrink: 0; }
+    }
     .uc-msg { font-size: 11.5px; font-weight: 600; }
+    .uc-msg--info { color: #64748b; }
     .uc-msg--err { color: #b91c1c; }
     .uc-msg--ok { color: #047857; }
     @media (min-width: 480px) {
@@ -150,6 +260,7 @@ export interface UbicacionCoordsEvent {
 })
 export class UbicacionControlsComponent {
   private readonly dialog = inject(MatDialog);
+  private readonly api = inject(ApiClientService, { optional: true });
 
   readonly direccion = input<string | null | undefined>('');
   readonly lat = input<number | null | undefined>(null);
@@ -158,16 +269,35 @@ export class UbicacionControlsComponent {
   readonly compacto = input<boolean>(false);
   readonly permitirPegarEnlace = input<boolean>(true);
 
+  readonly clienteNombre = input<string | null>(null);
+  readonly puedeGuardarDirecto = input<boolean>(false);
+  readonly ubicacionGuardada = input<boolean>(false);
+  readonly guardandoUbicacion = input<boolean>(false);
+  readonly mostrarAvisoNuevoCliente = input<boolean>(false);
+
+  readonly origenLat = input<number | null | undefined>(null);
+  readonly origenLng = input<number | null | undefined>(null);
+  readonly origenNombre = input<string | null | undefined>(null);
+  readonly permitirConfigurarOrigen = input<boolean>(false);
+
   readonly coordsChange = output<UbicacionCoordsEvent>();
+  readonly direccionDetectada = output<string>();
+  readonly guardarUbicacion = output<void>();
+  readonly configurarOrigen = output<void>();
 
   readonly capturando = signal(false);
+  readonly resolviendoDireccion = signal(false);
   readonly mostrarInputEnlace = signal(false);
   readonly enlaceDraft = signal('');
   readonly ultimaPrecision = signal<number | null>(null);
   readonly error = signal<string | null>(null);
   readonly okMsg = signal<string | null>(null);
 
+  private readonly distanciaCache = new Map<string, DistanciaMotoInfo>();
+  readonly distanciaApi = signal<DistanciaMotoInfo | null>(null);
+
   readonly tieneCoords = computed(() => coordenadasValidas(this.lat(), this.lng()));
+  readonly tieneOrigenCoords = computed(() => coordenadasValidas(this.origenLat(), this.origenLng()));
   readonly coordsCortas = computed(() =>
     this.tieneCoords() ? `${this.lat()!.toFixed(4)}, ${this.lng()!.toFixed(4)}` : ''
   );
@@ -177,12 +307,79 @@ export class UbicacionControlsComponent {
   readonly urlGoogleMaps = computed(() =>
     construirUrlGoogleMapsPin({ direccion: this.direccion(), lat: this.lat(), lng: this.lng() })
   );
+  readonly clienteNombreCorto = computed(() => {
+    const raw = (this.clienteNombre() || '').trim();
+    if (!raw) return 'el cliente';
+    return raw.length > 26 ? `${raw.slice(0, 24)}…` : raw;
+  });
+  readonly textoBtnGps = computed(() => {
+    if (this.capturando()) return this.resolviendoDireccion() ? 'Buscando dir...' : 'Ubicando...';
+    return 'Mi GPS';
+  });
+
+  readonly distanciaMotoMostrada = computed<DistanciaMotoInfo | null>(() => {
+    if (!this.tieneCoords() || !this.tieneOrigenCoords()) return null;
+    const apiVal = this.distanciaApi();
+    if (apiVal) return apiVal;
+    return calcularDistanciaMotoLocal(
+      this.origenLat()!,
+      this.origenLng()!,
+      this.lat()!,
+      this.lng()!
+    );
+  });
+
+  constructor() {
+    effect(() => {
+      const dLat = this.lat();
+      const dLng = this.lng();
+      const oLat = this.origenLat();
+      const oLng = this.origenLng();
+      if (!coordenadasValidas(dLat, dLng) || !coordenadasValidas(oLat, oLng)) {
+        this.distanciaApi.set(null);
+        return;
+      }
+      const key = `${oLat!.toFixed(4)},${oLng!.toFixed(4)}->${dLat!.toFixed(4)},${dLng!.toFixed(4)}`;
+      const cached = this.distanciaCache.get(key);
+      if (cached) {
+        this.distanciaApi.set(cached);
+        return;
+      }
+      this.distanciaApi.set(null);
+      if (typeof this.api?.calcularDistanciaMoto !== 'function') return;
+
+      void this.api
+        .calcularDistanciaMoto({
+          origenLat: oLat!,
+          origenLng: oLng!,
+          destinoLat: dLat!,
+          destinoLng: dLng!,
+        })
+        .then((res) => {
+          if (!res) return;
+          this.distanciaCache.set(key, res);
+          if (
+            this.lat() === dLat &&
+            this.lng() === dLng &&
+            this.origenLat() === oLat &&
+            this.origenLng() === oLng
+          ) {
+            this.distanciaApi.set(res);
+          }
+        });
+    });
+  }
+
+  formatearDist(metros: number): string {
+    return formatearDistancia(metros);
+  }
 
   async capturarGps(): Promise<void> {
     if (this.capturando()) return;
     this.error.set(null);
     this.okMsg.set(null);
     this.capturando.set(true);
+    this.resolviendoDireccion.set(false);
     try {
       const coords = await obtenerUbicacionDispositivo();
       this.ultimaPrecision.set(coords.precisionMetros ?? null);
@@ -191,13 +388,27 @@ export class UbicacionControlsComponent {
         lng: coords.lng,
         precisionMetros: coords.precisionMetros,
       });
+
+      let dirResuelta: string | null = null;
+      if (typeof this.api?.obtenerDireccionPorCoordenadas === 'function') {
+        this.resolviendoDireccion.set(true);
+        dirResuelta = await this.api.obtenerDireccionPorCoordenadas(coords.lat, coords.lng);
+        if (dirResuelta) {
+          this.direccionDetectada.emit(dirResuelta);
+        }
+      }
+
+      const accTxt = coords.precisionMetros != null ? ` (±${coords.precisionMetros} m)` : '';
       this.okMsg.set(
-        `Ubicación GPS lista${coords.precisionMetros != null ? ` (±${coords.precisionMetros} m)` : ''}.`
+        dirResuelta
+          ? `GPS y dirección detectados${accTxt}.`
+          : `Ubicación GPS lista${accTxt}.`
       );
     } catch (err: unknown) {
       this.error.set(err instanceof Error ? err.message : 'No se pudo obtener la ubicación GPS.');
     } finally {
       this.capturando.set(false);
+      this.resolviendoDireccion.set(false);
     }
   }
 
@@ -205,6 +416,7 @@ export class UbicacionControlsComponent {
     this.ultimaPrecision.set(null);
     this.okMsg.set(null);
     this.error.set(null);
+    this.distanciaApi.set(null);
     this.coordsChange.emit({ lat: null, lng: null });
   }
 
@@ -249,6 +461,9 @@ export class UbicacionControlsComponent {
         direccion: this.direccion(),
         lat: this.lat(),
         lng: this.lng(),
+        origenLat: this.origenLat(),
+        origenLng: this.origenLng(),
+        origenNombre: this.origenNombre(),
         permitirActualizarGps: true,
         abrirMapaDirecto: true,
       },
@@ -261,6 +476,15 @@ export class UbicacionControlsComponent {
         lng: res.lng,
         precisionMetros: res.precisionMetros,
       });
+      if (res.direccionDetectada) {
+        this.direccionDetectada.emit(res.direccionDetectada);
+      } else if (
+        !(this.direccion() || '').trim() &&
+        typeof this.api?.obtenerDireccionPorCoordenadas === 'function'
+      ) {
+        const dir = await this.api.obtenerDireccionPorCoordenadas(res.lat, res.lng);
+        if (dir) this.direccionDetectada.emit(dir);
+      }
     }
   }
 }

@@ -32,6 +32,7 @@ import {
   Categoria,
   CategoriaServicio,
   Cliente,
+  DireccionSugerencia,
   MetodoPago,
   Pedido,
   PedidoCreatePayload,
@@ -52,6 +53,10 @@ import {
   UbicacionControlsComponent,
   type UbicacionCoordsEvent,
 } from '../../../shared/components/ubicacion-controls/ubicacion-controls.component';
+import {
+  UbicacionMapaDialogComponent,
+  type UbicacionMapaDialogData,
+} from '../../../shared/components/ubicacion-mapa-dialog/ubicacion-mapa-dialog.component';
 import {
   AccionPedidoDialogComponent,
   AccionPedidoDialogData,
@@ -236,6 +241,8 @@ export class PedidoFormComponent implements OnInit, OnDestroy {
   direccionEntregaSignal = signal<string>('');
   entregaLat = signal<number | null>(null);
   entregaLng = signal<number | null>(null);
+  direccionesSugeridas = signal<DireccionSugerencia[]>([]);
+  guardandoUbicacionCliente = signal<boolean>(false);
   expressKiloActivo = signal<boolean>(false);
   expressUnidadActivo = signal<boolean>(false);
   categoriaActiva = signal<CategoriaServicio>('por_kilo');
@@ -249,6 +256,7 @@ export class PedidoFormComponent implements OnInit, OnDestroy {
   private teniaDireccionInicial = false;
   private teniaCoordsIniciales = false;
   private clientePrevioId: string | null = null;
+  private ultimaDireccionSeleccionada = '';
 
   estadoActual = signal<Pedido['estado']>('recibido');
   sucursalSeleccionada = signal<string>('');
@@ -380,6 +388,38 @@ export class PedidoFormComponent implements OnInit, OnDestroy {
   mostrarDireccionEntrega = computed<boolean>(
     () => this.tieneExtraDomicilio() || this.direccionEntregaSignal().trim().length > 0
   );
+  sucursalActual = computed<Sucursal | null>(() => {
+    const id = this.sucursalSeleccionada();
+    const list = this.sucursales();
+    return list.find((s) => s.id === id) ?? list.find((s) => coordenadasValidas(s.latitud, s.longitud)) ?? list[0] ?? null;
+  });
+  sucursalOrigenCoords = computed<{ lat: number; lng: number } | null>(() => {
+    const s = this.sucursalActual();
+    if (s && coordenadasValidas(s.latitud, s.longitud)) {
+      return { lat: s.latitud!, lng: s.longitud! };
+    }
+    return null;
+  });
+  puedeConfigurarOrigen = computed<boolean>(() => Boolean(this.sucursalActual()));
+  puedeGuardarUbicacionDirecto = computed<boolean>(() => Boolean(this.selectedCliente()?.id));
+  mostrarAvisoNuevoClienteUbicacion = computed<boolean>(() => !this.selectedCliente());
+  ubicacionGuardadaEnCliente = computed<boolean>(() => {
+    const cli = this.selectedCliente();
+    if (!cli?.id) return false;
+    const dirForm = this.direccionEntregaSignal().trim();
+    const latForm = this.entregaLat();
+    const lngForm = this.entregaLng();
+    const hasForm = dirForm.length > 0 || coordenadasValidas(latForm, lngForm);
+    if (!hasForm) return false;
+
+    const dirCli = (cli.direccion || '').trim();
+    const latCli = coordenadasValidas(cli.latitud, cli.longitud) ? cli.latitud! : null;
+    const lngCli = coordenadasValidas(cli.latitud, cli.longitud) ? cli.longitud! : null;
+    const latNorm = coordenadasValidas(latForm, lngForm) ? latForm! : null;
+    const lngNorm = coordenadasValidas(latForm, lngForm) ? lngForm! : null;
+
+    return dirForm === dirCli && latNorm === latCli && lngNorm === lngCli;
+  });
   totalItemsSeleccionados = computed<number>(() =>
     this.itemsSeleccionados().reduce(
       (acc, item) => acc + (item.tipoCobro === 'kg' ? 1 : item.cantidad),
@@ -535,7 +575,7 @@ export class PedidoFormComponent implements OnInit, OnDestroy {
     this.form.controls.direccion_entrega.valueChanges
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe((val) => {
-        const clean = val || '';
+        const clean = typeof val === 'string' ? val : '';
         this.direccionEntregaSignal.set(clean);
         const parsed = parsearCoordenadasDesdeTexto(clean);
         if (parsed && (this.entregaLat() !== parsed.lat || this.entregaLng() !== parsed.lng)) {
@@ -543,6 +583,36 @@ export class PedidoFormComponent implements OnInit, OnDestroy {
           this.entregaLng.set(parsed.lng);
           this.snack.open('Coordenadas detectadas desde enlace', 'OK', { duration: 2500 });
         }
+      });
+
+    this.form.controls.direccion_entrega.valueChanges
+      .pipe(
+        debounceTime(400),
+        distinctUntilChanged(),
+        switchMap((val) => {
+          if (typeof val !== 'string') return of([] as DireccionSugerencia[]);
+          const clean = val.trim();
+          if (
+            clean.length < 3 ||
+            clean === this.ultimaDireccionSeleccionada ||
+            Boolean(parsearCoordenadasDesdeTexto(clean)) ||
+            typeof this.api.sugerirDirecciones !== 'function'
+          ) {
+            return of([] as DireccionSugerencia[]);
+          }
+          const suc = this.sucursalActual();
+          const bias =
+            suc && coordenadasValidas(suc.latitud, suc.longitud)
+              ? { lat: suc.latitud!, lng: suc.longitud! }
+              : undefined;
+          return from(this.api.sugerirDirecciones(clean, bias)).pipe(
+            catchError(() => of([] as DireccionSugerencia[]))
+          );
+        }),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe((sugerencias) => {
+        this.direccionesSugeridas.set(Array.isArray(sugerencias) ? sugerencias : []);
       });
 
     this.form.controls.sucursal_id.valueChanges
@@ -1358,6 +1428,95 @@ export class PedidoFormComponent implements OnInit, OnDestroy {
   onUbicacionCoordsChange(ev: UbicacionCoordsEvent): void {
     this.entregaLat.set(ev.lat);
     this.entregaLng.set(ev.lng);
+  }
+
+  displayDireccion = (valor: string | DireccionSugerencia | null | undefined): string => {
+    if (!valor) return '';
+    return typeof valor === 'string' ? valor : valor.direccion_completa;
+  };
+
+  onDireccionSugeridaSelected(event: MatAutocompleteSelectedEvent): void {
+    const sug = event.option.value as DireccionSugerencia | null | undefined;
+    if (!sug || typeof sug !== 'object') return;
+    const dir = (sug.direccion_completa || sug.titulo || '').trim();
+    this.ultimaDireccionSeleccionada = dir;
+    this.form.controls.direccion_entrega.setValue(dir, { emitEvent: false });
+    this.direccionEntregaSignal.set(dir);
+    if (coordenadasValidas(sug.lat, sug.lng)) {
+      this.entregaLat.set(sug.lat);
+      this.entregaLng.set(sug.lng);
+    }
+    this.direccionesSugeridas.set([]);
+  }
+
+  onDireccionDetectadaPorGps(dir: string): void {
+    const clean = (dir || '').trim();
+    if (!clean) return;
+    this.ultimaDireccionSeleccionada = clean;
+    this.form.controls.direccion_entrega.setValue(clean, { emitEvent: false });
+    this.direccionEntregaSignal.set(clean);
+    this.direccionesSugeridas.set([]);
+  }
+
+  async guardarUbicacionEnCliente(): Promise<void> {
+    const cli = this.selectedCliente();
+    if (!cli?.id || this.guardandoUbicacionCliente()) return;
+    const dir = this.direccionEntregaSignal().trim();
+    const lat = this.entregaLat();
+    const lng = this.entregaLng();
+    const hasCoords = coordenadasValidas(lat, lng);
+    if (!dir && !hasCoords) return;
+
+    this.guardandoUbicacionCliente.set(true);
+    try {
+      const patch: Partial<Cliente> = {
+        ...(dir ? { direccion: dir } : {}),
+        latitud: hasCoords ? lat : null,
+        longitud: hasCoords ? lng : null,
+      };
+      const updated = await this.api.updateCliente(cli.id, patch);
+      this.selectedCliente.set({ ...cli, ...updated, ...patch });
+      this.snack.open(`Ubicación guardada en ${cli.nombre}`, 'OK', { duration: 2500 });
+    } catch {
+      this.snack.open('No se pudo guardar la ubicación del cliente', 'Cerrar', { duration: 3000 });
+    } finally {
+      this.guardandoUbicacionCliente.set(false);
+    }
+  }
+
+  configurarUbicacionSucursalActual(): void {
+    const suc = this.sucursalActual();
+    if (!suc) return;
+    this.dialog.open<UbicacionMapaDialogComponent, UbicacionMapaDialogData>(
+      UbicacionMapaDialogComponent,
+      {
+        width: '420px',
+        maxWidth: '94vw',
+        maxHeight: '92dvh',
+        panelClass: 'ubicacion-mapa-panel',
+        data: {
+          titulo: suc.nombre,
+          subtitulo: 'Ubicación de la sucursal (origen para ruta en moto)',
+          direccion: suc.direccion || null,
+          lat: suc.latitud ?? null,
+          lng: suc.longitud ?? null,
+          permitirActualizarGps: true,
+          abrirMapaDirecto: true,
+          onGuardarGps: async (coords, dirDetectada) => {
+            const patch: Partial<Sucursal> = {
+              latitud: coords.lat,
+              longitud: coords.lng,
+              ...(dirDetectada && !(suc.direccion || '').trim() ? { direccion: dirDetectada } : {}),
+            };
+            const updated = await this.api.updateSucursal(suc.id, patch);
+            this.sucursales.update((list) =>
+              list.map((s) => (s.id === suc.id ? { ...s, ...updated, ...patch } : s))
+            );
+            this.snack.open(`Ubicación de ${suc.nombre} guardada`, 'OK', { duration: 2500 });
+          },
+        },
+      }
+    );
   }
 
   quitarExtraAplicadoPorId(extraId: string): void {

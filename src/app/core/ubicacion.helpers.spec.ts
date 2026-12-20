@@ -1,10 +1,12 @@
 import {
+  calcularDistanciaMotoLocal,
   construirUrlGoogleMapsPin,
   construirUrlGoogleMapsRuta,
   construirUrlMapaEmbedGoogle,
   construirUrlMapaEmbedOsm,
   coordenadasValidas,
   formatearCoordenadas,
+  formatearDistancia,
   normalizarCoordenada,
   parsearCoordenadasDesdeTexto,
   tieneUbicacion,
@@ -64,5 +66,14 @@ describe('ubicacion.helpers', () => {
     expect(osmUrl).toContain('openstreetmap.org/export/embed.html?');
     expect(osmUrl).toContain('marker=17.55%2C-99.5');
     expect(construirUrlMapaEmbedOsm(95, -99.5)).toBeNull();
+  });
+
+  it('calcula distancia estimada en moto y formatea metros/kilometros', () => {
+    expect(formatearDistancia(650)).toBe('650 m');
+    expect(formatearDistancia(2450)).toBe('2.5 km');
+    const local = calcularDistanciaMotoLocal(17.595, -99.175, 17.61, -99.19);
+    expect(local.tipo).toBe('estimada');
+    expect(local.distancia_km).toBeGreaterThan(2);
+    expect(local.tiempo_moto_min).toBeGreaterThanOrEqual(4);
   });
 });

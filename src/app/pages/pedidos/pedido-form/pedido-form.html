@@ -156,22 +156,63 @@
                   <mat-icon aria-hidden="true">location_on</mat-icon>
                   <span>Ubicación del cliente (opcional)</span>
                 </label>
-                <div class="inp-wrap fl">
+                <div
+                  class="inp-wrap fl"
+                  matAutocompleteOrigin
+                  #direccionOrigin="matAutocompleteOrigin">
                   <mat-icon aria-hidden="true">home</mat-icon>
                   <input
                     id="pf-direccion-entrega"
                     type="text"
                     maxlength="240"
+                    autocomplete="off"
                     formControlName="direccion_entrega"
+                    [matAutocomplete]="autoDir"
+                    [matAutocompleteConnectedTo]="direccionOrigin"
                     placeholder="Calle, número, colonia, ciudad o pega enlace Maps" />
                 </div>
+                <mat-autocomplete
+                  #autoDir="matAutocomplete"
+                  class="pf-client-ac-panel"
+                  [displayWith]="displayDireccion"
+                  (optionSelected)="onDireccionSugeridaSelected($event)">
+                  @for (sug of direccionesSugeridas(); track sug.direccion_completa + sug.lat + sug.lng) {
+                    <mat-option [value]="sug" class="pf-client-opt">
+                      <div class="pf-ac-row">
+                        <span class="pf-ac-avatar" aria-hidden="true">
+                          <mat-icon>location_on</mat-icon>
+                        </span>
+                        <div class="pf-ac-info">
+                          <span class="pf-ac-name">{{ sug.titulo }}</span>
+                          @if (sug.subtitulo) {
+                            <span class="pf-ac-phone">
+                              <span>{{ sug.subtitulo }}</span>
+                            </span>
+                          }
+                        </div>
+                      </div>
+                    </mat-option>
+                  }
+                </mat-autocomplete>
                 <app-ubicacion-controls
                   [direccion]="direccionEntregaSignal()"
                   [lat]="entregaLat()"
                   [lng]="entregaLng()"
                   [titulo]="form.controls.cliente_nombre.value || 'Ubicación del cliente'"
                   [compacto]="true"
-                  (coordsChange)="onUbicacionCoordsChange($event)">
+                  [clienteNombre]="selectedCliente()?.nombre || null"
+                  [puedeGuardarDirecto]="puedeGuardarUbicacionDirecto()"
+                  [ubicacionGuardada]="ubicacionGuardadaEnCliente()"
+                  [guardandoUbicacion]="guardandoUbicacionCliente()"
+                  [mostrarAvisoNuevoCliente]="mostrarAvisoNuevoClienteUbicacion()"
+                  [origenLat]="sucursalOrigenCoords()?.lat ?? null"
+                  [origenLng]="sucursalOrigenCoords()?.lng ?? null"
+                  [origenNombre]="sucursalActual()?.nombre || null"
+                  [permitirConfigurarOrigen]="puedeConfigurarOrigen()"
+                  (coordsChange)="onUbicacionCoordsChange($event)"
+                  (direccionDetectada)="onDireccionDetectadaPorGps($event)"
+                  (guardarUbicacion)="guardarUbicacionEnCliente()"
+                  (configurarOrigen)="configurarUbicacionSucursalActual()">
                 </app-ubicacion-controls>
               </div>
 

@@ -739,6 +739,9 @@ export class PedidosListComponent implements OnInit, OnDestroy {
   abrirMapaPedido(card: OrderCardVm, event: MouseEvent): void {
     event.stopPropagation();
     const pedido = card.pedido;
+    const suc =
+      this.sucursales().find((s) => s.id === pedido.sucursal_id) ??
+      this.sucursales().find((s) => coordenadasValidas(s.latitud, s.longitud));
     this.dialog.open<UbicacionMapaDialogComponent, UbicacionMapaDialogData>(
       UbicacionMapaDialogComponent,
       {
@@ -752,17 +755,29 @@ export class PedidosListComponent implements OnInit, OnDestroy {
           direccion: card.direccionEntrega,
           lat: card.ubicacionLat,
           lng: card.ubicacionLng,
+          origenLat: suc?.latitud ?? null,
+          origenLng: suc?.longitud ?? null,
+          origenNombre: suc?.nombre ?? null,
           permitirActualizarGps: Boolean(pedido.cliente_id),
           onGuardarGps: pedido.cliente_id
-            ? async (coords) => {
-                await this.api.updateCliente(pedido.cliente_id!, {
+            ? async (coords, dirDetectada) => {
+                const patch: { latitud: number; longitud: number; direccion?: string } = {
                   latitud: coords.lat,
                   longitud: coords.lng,
-                });
+                };
+                if (dirDetectada && !card.direccionEntrega) {
+                  patch.direccion = dirDetectada;
+                }
+                await this.api.updateCliente(pedido.cliente_id!, patch);
                 this.pedidos.update((list) =>
                   list.map((item) =>
                     item.cliente_id === pedido.cliente_id
-                      ? { ...item, cliente_lat: coords.lat, cliente_lng: coords.lng }
+                      ? {
+                          ...item,
+                          cliente_lat: coords.lat,
+                          cliente_lng: coords.lng,
+                          ...(patch.direccion ? { cliente_direccion: patch.direccion } : {}),
+                        }
                       : item
                   )
                 );

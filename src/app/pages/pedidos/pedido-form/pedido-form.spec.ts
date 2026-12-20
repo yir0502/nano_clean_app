@@ -39,9 +39,10 @@ const STORAGE_TARIFA_KG = 'nc_tarifa_kg';
 const TEST_IMG = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
 
 type ApiKeys =
-  | 'listSucursales' | 'listCategorias' | 'listServicios' | 'listServiciosExtras' | 'listClientes' | 'getCliente'
+  | 'listSucursales' | 'updateSucursal' | 'listCategorias' | 'listServicios' | 'listServiciosExtras' | 'listClientes' | 'getCliente'
   | 'createCliente' | 'updateCliente' | 'getPedido' | 'createPedido'
-  | 'updatePedido' | 'listEvidencias' | 'uploadEvidencia' | 'deleteEvidencia';
+  | 'updatePedido' | 'listEvidencias' | 'uploadEvidencia' | 'deleteEvidencia'
+  | 'sugerirDirecciones' | 'obtenerDireccionPorCoordenadas' | 'calcularDistanciaMoto';
 
 type ApiClientStub = jasmine.SpyObj<Pick<ApiClientService, ApiKeys>>;
 type RouterStub = jasmine.SpyObj<Pick<Router, 'navigateByUrl'>>;
@@ -206,11 +207,16 @@ describe('PedidoFormComponent', () => {
     const baseEvidencias = options.evidencias ?? [];
 
     apiStub = jasmine.createSpyObj<Pick<ApiClientService, ApiKeys>>('ApiClientService', [
-      'listSucursales', 'listCategorias', 'listServicios', 'listServiciosExtras', 'listClientes', 'getCliente',
+      'listSucursales', 'updateSucursal', 'listCategorias', 'listServicios', 'listServiciosExtras', 'listClientes', 'getCliente',
       'createCliente', 'updateCliente', 'getPedido', 'createPedido',
       'updatePedido', 'listEvidencias', 'uploadEvidencia', 'deleteEvidencia',
+      'sugerirDirecciones', 'obtenerDireccionPorCoordenadas', 'calcularDistanciaMoto',
     ]);
     apiStub.listSucursales.and.callFake(() => Promise.resolve(sucursales));
+    apiStub.updateSucursal.and.callFake((id, p) => Promise.resolve({ id, org_id: 'org-1', nombre: 'Centro', activo: true, ...p }));
+    apiStub.sugerirDirecciones.and.callFake(() => Promise.resolve([]));
+    apiStub.obtenerDireccionPorCoordenadas.and.callFake(() => Promise.resolve(null));
+    apiStub.calcularDistanciaMoto.and.callFake(() => Promise.resolve(null));
     apiStub.listCategorias.and.callFake(() => Promise.resolve(categorias));
     apiStub.listServicios.and.callFake(() =>
       serviciosError ? Promise.reject(serviciosError) : Promise.resolve(servicios)
@@ -1113,7 +1119,7 @@ describe('PedidoFormComponent', () => {
         latitud: 17.551234,
         longitud: -99.501234,
       }));
-      fixture.detectChanges();
+      await flushAsync();
 
       // Precarga inmediata al seleccionar cliente
       const dirInput = queryRequired<HTMLInputElement>(host, '#pf-direccion-entrega');
@@ -1176,6 +1182,51 @@ describe('PedidoFormComponent', () => {
           entrega_lat: 17.5965,
           entrega_lng: -99.181,
         })
+      );
+    });
+
+    it('permite guardar ubicacion directo al cliente, muestra distancia/tiempo en moto y actualiza por GPS inverso', async () => {
+      const sucsConGps: Sucursal[] = [
+        { id: 'suc-1', org_id: 'org-1', nombre: 'Centro', activo: true, latitud: 17.595, longitud: -99.175 },
+      ];
+      await setupComponent({ sucursales: sucsConGps });
+      apiStub.calcularDistanciaMoto.and.resolveTo({
+        distancia_km: 2.1,
+        distancia_metros: 2100,
+        tiempo_moto_min: 6,
+        tipo: 'ruta',
+      });
+
+      const cli = makeCliente({ id: 'cli-loc', nombre: 'Jair Santana', direccion: '' });
+      component.selectCliente(cli);
+      apiStub.updateCliente.and.callFake((id, p) => Promise.resolve({ ...cli, id, ...p }));
+
+      // Reverse GPS llena automaticamente el input de direccion
+      component.onUbicacionCoordsChange({ lat: 17.605, lng: -99.185 });
+      component.onDireccionDetectadaPorGps('6 Poniente 603, Chilapa, Guerrero');
+      fixture.detectChanges();
+      await flushAsync();
+
+      const host = getHost();
+      expect(queryRequired<HTMLInputElement>(host, '#pf-direccion-entrega').value).toBe(
+        '6 Poniente 603, Chilapa, Guerrero'
+      );
+      expect(queryRequired<HTMLElement>(host, '.uc-moto-card').textContent).toContain('en moto');
+      expect(queryRequired<HTMLElement>(host, '.uc-moto-card').textContent).toContain('2.1 km');
+
+      // Boton explicito "Guardar ubicacion en Jair Santana" persiste en cliente y pasa a badge guardado
+      const saveLocBtn = queryRequired<HTMLButtonElement>(host, '.uc-save-btn');
+      expect(saveLocBtn.textContent).toContain('Guardar ubicación en Jair Santana');
+      saveLocBtn.click();
+      await flushAsync();
+
+      expect(apiStub.updateCliente).toHaveBeenCalledOnceWith('cli-loc', {
+        direccion: '6 Poniente 603, Chilapa, Guerrero',
+        latitud: 17.605,
+        longitud: -99.185,
+      });
+      expect(queryRequired<HTMLElement>(host, '.uc-saved-pill').textContent).toContain(
+        'Ubicación guardada en Jair Santana'
       );
     });
   });

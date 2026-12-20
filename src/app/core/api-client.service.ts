@@ -8,6 +8,8 @@ import {
   Cliente,
   ClienteHistorialResponse,
   ClientStatsResponse,
+  DireccionSugerencia,
+  DistanciaMotoInfo,
   ExpressReglaCategoria,
   ExpressReglaPayload,
   Movimiento,
@@ -52,7 +54,9 @@ export interface CategoriaCreatePayload {
 
 export interface SucursalCreatePayload {
   nombre: string;
-  direccion?: string;
+  direccion?: string | null;
+  latitud?: number | null;
+  longitud?: number | null;
   activo?: boolean;
   org_id?: string | null;
 }
@@ -208,11 +212,19 @@ export class ApiClientService {
 
   createSucursal(payload: SucursalCreatePayload): Promise<Sucursal> {
     this.cacheSucursales.clear();
+    this.cacheUbicacionBase.clear();
     return this.post<Sucursal>('/sucursales', payload);
+  }
+
+  updateSucursal(id: string, payload: Partial<Sucursal>): Promise<Sucursal> {
+    this.cacheSucursales.clear();
+    this.cacheUbicacionBase.clear();
+    return this.put<Sucursal>(`/sucursales/${encodeURIComponent(id)}`, payload);
   }
 
   deleteSucursal(id: string): Promise<{ ok: boolean }> {
     this.cacheSucursales.clear();
+    this.cacheUbicacionBase.clear();
     return this.deleteGeneric<{ ok: boolean }>(`/sucursales/${id}`);
   }
 
@@ -577,6 +589,64 @@ export class ApiClientService {
         return coords;
       }
       return null;
+    } catch {
+      return null;
+    }
+  }
+
+  async sugerirDirecciones(
+    q: string,
+    bias?: { lat?: number | null; lng?: number | null }
+  ): Promise<DireccionSugerencia[]> {
+    const clean = (q || '').trim();
+    if (clean.length < 3) return [];
+    const params: Record<string, unknown> = { q: clean };
+    if (typeof bias?.lat === 'number' && typeof bias?.lng === 'number') {
+      params['lat'] = bias.lat;
+      params['lng'] = bias.lng;
+    }
+    try {
+      const res = await this.get<{ sugerencias?: DireccionSugerencia[] }>(
+        '/clientes/sugerir-direcciones',
+        params,
+        { silentError: true }
+      );
+      return Array.isArray(res?.sugerencias) ? res.sugerencias : [];
+    } catch {
+      return [];
+    }
+  }
+
+  async obtenerDireccionPorCoordenadas(lat: number, lng: number): Promise<string | null> {
+    try {
+      const res = await this.get<{ encontrado?: boolean; direccion?: string }>(
+        '/clientes/direccion-por-gps',
+        { lat, lng },
+        { silentError: true }
+      );
+      return res?.encontrado && res.direccion ? res.direccion : null;
+    } catch {
+      return null;
+    }
+  }
+
+  async calcularDistanciaMoto(params: {
+    origenLat: number;
+    origenLng: number;
+    destinoLat: number;
+    destinoLng: number;
+  }): Promise<DistanciaMotoInfo | null> {
+    try {
+      return await this.get<DistanciaMotoInfo>(
+        '/clientes/distancia-moto',
+        {
+          origen_lat: params.origenLat,
+          origen_lng: params.origenLng,
+          destino_lat: params.destinoLat,
+          destino_lng: params.destinoLng,
+        },
+        { silentError: true }
+      );
     } catch {
       return null;
     }

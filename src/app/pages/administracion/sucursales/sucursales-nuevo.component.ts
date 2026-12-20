@@ -15,6 +15,10 @@ import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { AuthService } from '../../../core/auth.service';
 
 import { ApiClientService } from '../../../core/api-client.service';
+import {
+  UbicacionControlsComponent,
+  type UbicacionCoordsEvent,
+} from '../../../shared/components/ubicacion-controls/ubicacion-controls.component';
 
 @Component({
   selector: 'app-sucursales-nuevo',
@@ -22,7 +26,8 @@ import { ApiClientService } from '../../../core/api-client.service';
   imports: [
     CommonModule, ReactiveFormsModule,
     MatCardModule, MatFormFieldModule, MatInputModule, MatButtonModule,
-    MatToolbarModule, MatIconModule, MatSnackBarModule, MatProgressSpinnerModule
+    MatToolbarModule, MatIconModule, MatSnackBarModule, MatProgressSpinnerModule,
+    UbicacionControlsComponent,
   ],
   template: `
     <div class="header-content">
@@ -43,6 +48,20 @@ import { ApiClientService } from '../../../core/api-client.service';
      <input matInput formControlName="nombre" placeholder="Ej. Sucursal Centro" autocomplete="off">
      <mat-error *ngIf="form.controls.nombre.invalid">El nombre es requerido</mat-error>
     </mat-form-field>
+
+    <mat-form-field appearance="outline" class="full-width">
+     <mat-label>Dirección (opcional)</mat-label>
+     <input matInput formControlName="direccion" placeholder="Calle, número, colonia, ciudad" autocomplete="off">
+    </mat-form-field>
+
+    <app-ubicacion-controls
+      [direccion]="form.controls.direccion.value"
+      [lat]="latitud()"
+      [lng]="longitud()"
+      [titulo]="form.controls.nombre.value || 'Nueva sucursal'"
+      (coordsChange)="onCoordsChange($event)"
+      (direccionDetectada)="onDireccionDetectada($event)">
+    </app-ubicacion-controls>
 
    </form>
   </div>
@@ -125,6 +144,8 @@ export class SucursalesNuevoComponent {
   private auth = inject(AuthService);
 
   saving = signal<boolean>(false);
+  latitud = signal<number | null>(null);
+  longitud = signal<number | null>(null);
 
   form = this.fb.group({
     nombre: this.fb.nonNullable.control<string>('', { validators: [Validators.required] }),
@@ -132,6 +153,15 @@ export class SucursalesNuevoComponent {
     activo: this.fb.nonNullable.control<boolean>(true),
     org_id: this.auth.orgId
   });
+
+  onCoordsChange(ev: UbicacionCoordsEvent): void {
+    this.latitud.set(ev.lat);
+    this.longitud.set(ev.lng);
+  }
+
+  onDireccionDetectada(dir: string): void {
+    this.form.patchValue({ direccion: dir });
+  }
 
   async save() {
     if (this.form.invalid) {
@@ -141,10 +171,14 @@ export class SucursalesNuevoComponent {
 
     this.saving.set(true);
     const v = this.form.getRawValue();
+    const lat = this.latitud();
+    const lng = this.longitud();
 
     try {
-      // Asumiendo que existe este método en tu ApiClientService
-      await this.api.createSucursal(v);
+      await this.api.createSucursal({
+        ...v,
+        ...(lat !== null && lng !== null ? { latitud: lat, longitud: lng } : {}),
+      });
 
       this.snack.open('Sucursal creada exitosamente', 'OK', { duration: 2500 });
       this.close();

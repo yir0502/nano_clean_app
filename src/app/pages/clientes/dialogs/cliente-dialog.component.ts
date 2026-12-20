@@ -59,7 +59,8 @@ import {
           [lat]="form.get('latitud')?.value"
           [lng]="form.get('longitud')?.value"
           [titulo]="form.get('nombre')?.value || 'Ubicación del cliente'"
-          (coordsChange)="onCoordsChange($event)">
+          (coordsChange)="onCoordsChange($event)"
+          (direccionDetectada)="onDireccionDetectada($event)">
         </app-ubicacion-controls>
 
         <hr class="divider">
@@ -153,6 +154,13 @@ export class ClienteDialogComponent implements OnInit {
 
   onCoordsChange(ev: UbicacionCoordsEvent): void {
     this.form.patchValue({ latitud: ev.lat, longitud: ev.lng });
+  }
+
+  onDireccionDetectada(dir: string): void {
+    const clean = (dir || '').trim();
+    if (clean) {
+      this.form.patchValue({ direccion: clean });
+    }
   }
 
   save() {

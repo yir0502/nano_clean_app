@@ -36,6 +36,45 @@ export function formatearCoordenadas(lat: number, lng: number): string {
   return `${lat.toFixed(6)}, ${lng.toFixed(6)}`;
 }
 
+export interface DistanciaMotoLocal {
+  distancia_km: number;
+  distancia_metros: number;
+  tiempo_moto_min: number;
+  tipo: 'estimada';
+}
+
+export function formatearDistancia(metros: number): string {
+  if (!Number.isFinite(metros) || metros < 0) return '0 m';
+  if (metros < 1000) return `${Math.round(metros)} m`;
+  return `${(metros / 1000).toFixed(1)} km`;
+}
+
+export function calcularDistanciaMotoLocal(
+  oLat: number,
+  oLng: number,
+  dLat: number,
+  dLng: number
+): DistanciaMotoLocal {
+  const R = 6371;
+  const toRad = (deg: number) => (deg * Math.PI) / 180;
+  const dLatR = toRad(dLat - oLat);
+  const dLngR = toRad(dLng - oLng);
+  const a =
+    Math.sin(dLatR / 2) ** 2 +
+    Math.cos(toRad(oLat)) * Math.cos(toRad(dLat)) * Math.sin(dLngR / 2) ** 2;
+  const rectaKm = R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  const distanciaKm = Math.round(rectaKm * 1.32 * 100) / 100;
+  const distanciaMetros = Math.round(distanciaKm * 1000);
+  const tiempoMotoMin =
+    distanciaMetros < 80 ? 1 : Math.max(2, Math.round((distanciaKm / 26) * 60));
+  return {
+    distancia_km: distanciaKm,
+    distancia_metros: distanciaMetros,
+    tiempo_moto_min: tiempoMotoMin,
+    tipo: 'estimada',
+  };
+}
+
 function aParValido(latStr: string, lngStr: string): { lat: number; lng: number } | null {
   const lat = normalizarCoordenada(latStr);
   const lng = normalizarCoordenada(lngStr);

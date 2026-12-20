@@ -16,6 +16,11 @@ import { ApiClientService } from '../../../core/api-client.service';
 import { Sucursal } from '../../../core/models';
 import { MatDialog, MatDialogModule } from '@angular/material/dialog';
 import { ConfirmDialogComponent, ConfirmDialogData } from '../../../shared/components/confirm-dialog/confirm-dialog.component';
+import {
+  UbicacionMapaDialogComponent,
+  type UbicacionMapaDialogData,
+} from '../../../shared/components/ubicacion-mapa-dialog/ubicacion-mapa-dialog.component';
+import { coordenadasValidas } from '../../../core/ubicacion.helpers';
 
 @Component({
     selector: 'app-sucursales-listado',
@@ -49,14 +54,28 @@ import { ConfirmDialogComponent, ConfirmDialogData } from '../../../shared/compo
     <div *ngFor="let sucursal of sucursales(); let last = last">
     
         <div mat-list-item class="sucursal-item">
-        <mat-icon matListItemIcon color="primary">location_city</mat-icon>
-        <div matListItemTitle>{{ sucursal.nombre }}</div>
-        <button mat-icon-button 
-    matListItemMeta 
-    color="warn" 
-    (click)="deleteSucursal($event, sucursal.id, sucursal.nombre)">
-    <mat-icon>delete</mat-icon>
-        </button>
+          <mat-icon matListItemIcon color="primary">location_city</mat-icon>
+          <div class="sucursal-meta">
+            <div matListItemTitle>{{ sucursal.nombre }}</div>
+            <small class="sucursal-addr" [class.is-gps]="tieneGps(sucursal)">
+              {{ sucursal.direccion || (tieneGps(sucursal) ? 'GPS configurado' : 'Sin ubicación GPS') }}
+            </small>
+          </div>
+          <div class="sucursal-actions">
+            <button mat-icon-button
+              type="button"
+              color="primary"
+              aria-label="Ubicación GPS de sucursal"
+              (click)="configurarUbicacion($event, sucursal)">
+              <mat-icon>{{ tieneGps(sucursal) ? 'location_on' : 'add_location_alt' }}</mat-icon>
+            </button>
+            <button mat-icon-button
+              matListItemMeta
+              color="warn"
+              (click)="deleteSucursal($event, sucursal.id, sucursal.nombre)">
+              <mat-icon>delete</mat-icon>
+            </button>
+          </div>
         </div>
         <mat-divider *ngIf="!last"></mat-divider>
     </div>
@@ -85,13 +104,17 @@ import { ConfirmDialogComponent, ConfirmDialogData } from '../../../shared/compo
     mat-nav-list .sucursal-item{ 
     border-radius: 4px; 
     display: grid; 
-    grid-template-columns: auto 1fr auto; /* Ajustado para solo 3 columnas (Icono, Nombre/Dirección, Botón) */
+    grid-template-columns: auto 1fr auto;
     align-items: center;
     justify-content: start;
     gap: 12px;
     padding: 8px 0;
     margin: 4px 0;
     }
+    .sucursal-meta { min-width: 0; display: grid; gap: 2px; }
+    .sucursal-addr { font-size: 12px; color: #64748b; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .sucursal-addr.is-gps { color: #047857; font-weight: 600; }
+    .sucursal-actions { display: inline-flex; align-items: center; }
     `]
 })
 export class SucursalesListadoComponent implements OnInit {
@@ -160,6 +183,44 @@ export class SucursalesListadoComponent implements OnInit {
             }
         }
         // Si el usuario cancela, no se activa 'loading' y permanece en la vista.
+    }
+
+    tieneGps(sucursal: Sucursal): boolean {
+        return coordenadasValidas(sucursal.latitud, sucursal.longitud);
+    }
+
+    configurarUbicacion(event: MouseEvent, sucursal: Sucursal): void {
+        event.stopPropagation();
+        this.dialog.open<UbicacionMapaDialogComponent, UbicacionMapaDialogData>(
+            UbicacionMapaDialogComponent,
+            {
+                width: '420px',
+                maxWidth: '94vw',
+                maxHeight: '92dvh',
+                panelClass: 'ubicacion-mapa-panel',
+                data: {
+                    titulo: sucursal.nombre,
+                    subtitulo: 'Ubicación de la sucursal (origen para ruta en moto)',
+                    direccion: sucursal.direccion || null,
+                    lat: sucursal.latitud ?? null,
+                    lng: sucursal.longitud ?? null,
+                    permitirActualizarGps: true,
+                    abrirMapaDirecto: true,
+                    onGuardarGps: async (coords, dirDetectada) => {
+                        const patch: Partial<Sucursal> = {
+                            latitud: coords.lat,
+                            longitud: coords.lng,
+                            ...(dirDetectada && !(sucursal.direccion || '').trim() ? { direccion: dirDetectada } : {}),
+                        };
+                        const updated = await this.api.updateSucursal(sucursal.id, patch);
+                        this.sucursales.update((list) =>
+                            list.map((s) => (s.id === sucursal.id ? { ...s, ...updated, ...patch } : s))
+                        );
+                        this.snackBar.open(`Ubicación de ${sucursal.nombre} guardada`, 'OK', { duration: 2500 });
+                    },
+                },
+            }
+        );
     }
 
     goToAdmin() {

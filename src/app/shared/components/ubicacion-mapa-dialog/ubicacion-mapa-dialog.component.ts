@@ -7,6 +7,7 @@ import {
   OnDestroy,
   ViewChild,
   computed,
+  effect,
   inject,
   signal,
 } from '@angular/core';
@@ -16,12 +17,15 @@ import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import * as L from 'leaflet';
 import { firstValueFrom } from 'rxjs';
 import { ApiClientService } from '../../../core/api-client.service';
+import type { DistanciaMotoInfo } from '../../../core/models';
 import {
   type CoordenadasGps,
+  calcularDistanciaMotoLocal,
   construirUrlGoogleMapsPin,
   construirUrlGoogleMapsRuta,
   coordenadasValidas,
   formatearCoordenadas,
+  formatearDistancia,
   normalizarCoordenada,
   obtenerUbicacionDispositivo,
   parsearCoordenadasDesdeTexto,
@@ -33,16 +37,20 @@ export interface UbicacionMapaDialogData {
   direccion?: string | null;
   lat?: number | null;
   lng?: number | null;
+  origenLat?: number | null;
+  origenLng?: number | null;
+  origenNombre?: string | null;
   ubicacionActualizadaAt?: string | null;
   permitirActualizarGps?: boolean;
   abrirMapaDirecto?: boolean;
-  onGuardarGps?: (coords: CoordenadasGps) => Promise<void>;
+  onGuardarGps?: (coords: CoordenadasGps, direccionDetectada?: string | null) => Promise<void>;
 }
 
 export interface UbicacionMapaDialogResult {
   lat: number;
   lng: number;
   precisionMetros?: number | null;
+  direccionDetectada?: string | null;
 }
 
 const MEXICO_CENTER: [number, number] = [23.6345, -102.5528];
@@ -97,12 +105,19 @@ function crearPinIcon(exacto: boolean): L.DivIcon {
             </span>
             <span class="umd-coords" *ngIf="tieneCoords()">{{ coordsTexto() }}</span>
           </div>
-          <p class="umd-dir" *ngIf="direccionClean(); else sinDirTpl">{{ direccionClean() }}</p>
+          <p class="umd-dir" *ngIf="direccionMostrada(); else sinDirTpl">{{ direccionMostrada() }}</p>
           <ng-template #sinDirTpl>
             <p class="umd-dir umd-dir--muted">
               {{ tieneCoords() ? 'Ubicación fijada por coordenadas.' : 'Sin dirección escrita todavía.' }}
             </p>
           </ng-template>
+          <div class="umd-moto-pill" *ngIf="distanciaMotoMostrada() as dm">
+            <mat-icon aria-hidden="true">two_wheeler</mat-icon>
+            <span>
+              {{ formatearDist(dm.distancia_metros) }} · ~{{ dm.tiempo_moto_min }} min en moto
+              {{ data.origenNombre ? 'desde ' + data.origenNombre : '' }}
+            </span>
+          </div>
           <small class="umd-date" *ngIf="actualizadaAt()">
             Act.: {{ actualizadaAt() | date:'dd/MM/yyyy HH:mm' }}
           </small>
@@ -140,8 +155,8 @@ function crearPinIcon(exacto: boolean): L.DivIcon {
 
           <div class="umd-empty" *ngIf="!buscandoDireccion() && !mostrarMapa()">
             <mat-icon aria-hidden="true">wrong_location</mat-icon>
-            <p *ngIf="direccionClean(); else sinNadaTpl">
-              No se pudo ubicar "{{ direccionClean() }}" automáticamente. Agrega colonia o ciudad.
+            <p *ngIf="direccionMostrada(); else sinNadaTpl">
+              No se pudo ubicar "{{ direccionMostrada() }}" automáticamente. Agrega colonia o ciudad.
             </p>
             <ng-template #sinNadaTpl>
               <p>Aún no hay coordenadas GPS para mostrar el mapa.</p>
@@ -253,7 +268,7 @@ function crearPinIcon(exacto: boolean): L.DivIcon {
     }
     .umd-body { display: grid; gap: 8px; }
     .umd-info {
-      padding: 8px 10px; border-radius: 11px; background: #f8fafc; border: 1px solid #e2e8f0; display: grid; gap: 3px;
+      padding: 8px 10px; border-radius: 11px; background: #f8fafc; border: 1px solid #e2e8f0; display: grid; gap: 4px;
     }
     .umd-addr-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 8px; }
     .umd-badge {
@@ -269,6 +284,13 @@ function crearPinIcon(exacto: boolean): L.DivIcon {
       display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
     }
     .umd-dir--muted { font-weight: 500; color: #64748b; }
+    .umd-moto-pill {
+      display: inline-flex; align-items: center; gap: 5px; width: fit-content; max-width: 100%;
+      padding: 3px 8px; border-radius: 99px; background: #e0f2fe; border: 1px solid #7dd3fc;
+      color: #0369a1; font-size: 11px; font-weight: 700;
+      mat-icon { font-size: 14px; width: 14px; height: 14px; flex-shrink: 0; }
+      span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    }
     .umd-date { font-size: 10.5px; color: #64748b; }
     .umd-map-shell { position: relative; width: 100%; border-radius: 12px; overflow: hidden; }
     .umd-map-box {
@@ -352,11 +374,13 @@ export class UbicacionMapaDialogComponent implements AfterViewInit, OnDestroy {
   readonly lng = signal<number | null>(
     coordenadasValidas(this.data.lat, this.data.lng) ? normalizarCoordenada(this.data.lng) : null
   );
+  readonly direccionMostrada = signal<string>((this.data.direccion || '').trim());
   readonly esExacto = signal<boolean>(coordenadasValidas(this.data.lat, this.data.lng));
   readonly esAproximado = signal<boolean>(false);
   readonly modoManual = signal<boolean>(false);
   readonly pinAjustadoManual = signal<boolean>(false);
   readonly buscandoDireccion = signal<boolean>(false);
+  readonly distanciaApi = signal<DistanciaMotoInfo | null>(null);
 
   readonly actualizadaAt = signal<string | null>(this.data.ubicacionActualizadaAt ?? null);
   readonly capturando = signal(false);
@@ -365,12 +389,26 @@ export class UbicacionMapaDialogComponent implements AfterViewInit, OnDestroy {
   readonly mensajeOk = signal<string | null>(null);
   readonly mensajeErr = signal<string | null>(null);
 
-  readonly direccionClean = computed(() => (this.data.direccion || '').trim());
   readonly tieneCoords = computed(() => coordenadasValidas(this.lat(), this.lng()));
+  readonly tieneOrigenCoords = computed(() =>
+    coordenadasValidas(this.data.origenLat, this.data.origenLng)
+  );
   readonly mostrarMapa = computed(() => !this.buscandoDireccion() && (this.tieneCoords() || this.modoManual()));
   readonly coordsTexto = computed(() =>
     this.tieneCoords() ? formatearCoordenadas(this.lat()!, this.lng()!) : ''
   );
+
+  readonly distanciaMotoMostrada = computed<DistanciaMotoInfo | null>(() => {
+    if (!this.tieneCoords() || !this.tieneOrigenCoords()) return null;
+    const apiVal = this.distanciaApi();
+    if (apiVal) return apiVal;
+    return calcularDistanciaMotoLocal(
+      this.data.origenLat!,
+      this.data.origenLng!,
+      this.lat()!,
+      this.lng()!
+    );
+  });
 
   readonly badgeLabel = computed(() => {
     if (this.esExacto()) return 'GPS exacto';
@@ -388,7 +426,7 @@ export class UbicacionMapaDialogComponent implements AfterViewInit, OnDestroy {
 
   readonly urlPin = computed(() =>
     construirUrlGoogleMapsPin({
-      direccion: this.direccionClean(),
+      direccion: this.direccionMostrada(),
       lat: this.lat(),
       lng: this.lng(),
     })
@@ -396,11 +434,39 @@ export class UbicacionMapaDialogComponent implements AfterViewInit, OnDestroy {
 
   readonly urlRuta = computed(() =>
     construirUrlGoogleMapsRuta({
-      direccion: this.direccionClean(),
+      direccion: this.direccionMostrada(),
       lat: this.lat(),
       lng: this.lng(),
     })
   );
+
+  constructor() {
+    effect(() => {
+      const dLat = this.lat();
+      const dLng = this.lng();
+      if (!coordenadasValidas(dLat, dLng) || !this.tieneOrigenCoords()) {
+        this.distanciaApi.set(null);
+        return;
+      }
+      if (typeof this.api.calcularDistanciaMoto !== 'function') return;
+      void this.api
+        .calcularDistanciaMoto({
+          origenLat: this.data.origenLat!,
+          origenLng: this.data.origenLng!,
+          destinoLat: dLat!,
+          destinoLng: dLng!,
+        })
+        .then((res) => {
+          if (!this.viewDestroyed && res && this.lat() === dLat && this.lng() === dLng) {
+            this.distanciaApi.set(res);
+          }
+        });
+    });
+  }
+
+  formatearDist(metros: number): string {
+    return formatearDistancia(metros);
+  }
 
   ngAfterViewInit(): void {
     void this.inicializarFlujoMapa();
@@ -418,7 +484,6 @@ export class UbicacionMapaDialogComponent implements AfterViewInit, OnDestroy {
   }
 
   private async inicializarFlujoMapa(): Promise<void> {
-    // Esperar a que termine la animación de apertura del diálogo para evitar recorte del mapa
     await firstValueFrom(this.dialogRef.afterOpened()).catch(() => undefined);
     if (this.viewDestroyed) return;
 
@@ -427,7 +492,7 @@ export class UbicacionMapaDialogComponent implements AfterViewInit, OnDestroy {
       return;
     }
 
-    const dir = this.direccionClean();
+    const dir = this.direccionMostrada();
     if (dir) {
       const coordsTexto = parsearCoordenadasDesdeTexto(dir);
       if (coordsTexto) {
@@ -561,7 +626,10 @@ export class UbicacionMapaDialogComponent implements AfterViewInit, OnDestroy {
     this.modoManual.set(true);
     this.mensajeErr.set(null);
 
-    const base = await this.api.getUbicacionBaseOrg().catch(() => null);
+    const base =
+      this.tieneOrigenCoords()
+        ? { lat: this.data.origenLat!, lng: this.data.origenLng! }
+        : await this.api.getUbicacionBaseOrg().catch(() => null);
     if (this.viewDestroyed) return;
     const center: [number, number] = base ? [base.lat, base.lng] : MEXICO_CENTER;
     const zoom = base ? ORG_BASE_ZOOM : MEXICO_ZOOM;
@@ -588,10 +656,22 @@ export class UbicacionMapaDialogComponent implements AfterViewInit, OnDestroy {
     this.mensajeOk.set(null);
     this.guardando.set(true);
     try {
-      if (this.data.onGuardarGps) {
-        await this.data.onGuardarGps(coords);
+      let dirDetectada: string | null = null;
+      if (!this.direccionMostrada() && typeof this.api.obtenerDireccionPorCoordenadas === 'function') {
+        dirDetectada = await this.api.obtenerDireccionPorCoordenadas(coords.lat, coords.lng);
+        if (dirDetectada) {
+          this.direccionMostrada.set(dirDetectada);
+        }
       }
-      this.coordsActualizadas = { lat: coords.lat, lng: coords.lng, precisionMetros: null };
+      if (this.data.onGuardarGps) {
+        await this.data.onGuardarGps(coords, dirDetectada);
+      }
+      this.coordsActualizadas = {
+        lat: coords.lat,
+        lng: coords.lng,
+        precisionMetros: null,
+        ...(dirDetectada ? { direccionDetectada: dirDetectada } : {}),
+      };
       this.actualizadaAt.set(new Date().toISOString());
       this.esExacto.set(true);
       this.esAproximado.set(false);
@@ -607,7 +687,7 @@ export class UbicacionMapaDialogComponent implements AfterViewInit, OnDestroy {
   }
 
   async copiarUbicacion(): Promise<void> {
-    const partes = [this.direccionClean(), this.urlPin()].filter(Boolean);
+    const partes = [this.direccionMostrada(), this.urlPin()].filter(Boolean);
     if (partes.length === 0) return;
     try {
       await navigator.clipboard.writeText(partes.join('\n'));
@@ -632,23 +712,35 @@ export class UbicacionMapaDialogComponent implements AfterViewInit, OnDestroy {
       this.esAproximado.set(false);
       this.pinAjustadoManual.set(false);
       this.actualizadaAt.set(new Date().toISOString());
+      this.renderizarMapa(coords.lat, coords.lng, 17, true);
+
+      let dirDetectada: string | null = null;
+      if (typeof this.api.obtenerDireccionPorCoordenadas === 'function') {
+        dirDetectada = await this.api.obtenerDireccionPorCoordenadas(coords.lat, coords.lng);
+        if (dirDetectada) {
+          this.direccionMostrada.set(dirDetectada);
+        }
+      }
+
       this.coordsActualizadas = {
         lat: coords.lat,
         lng: coords.lng,
         precisionMetros: coords.precisionMetros,
+        ...(dirDetectada ? { direccionDetectada: dirDetectada } : {}),
       };
-      this.renderizarMapa(coords.lat, coords.lng, 17, true);
       this.capturando.set(false);
 
       if (this.data.onGuardarGps) {
         this.guardando.set(true);
-        await this.data.onGuardarGps(coords);
+        await this.data.onGuardarGps(coords, dirDetectada);
         this.mensajeOk.set(
           `Ubicación GPS guardada${coords.precisionMetros != null ? ` (±${coords.precisionMetros} m)` : ''}.`
         );
       } else {
         this.mensajeOk.set(
-          `GPS capturado${coords.precisionMetros != null ? ` (±${coords.precisionMetros} m)` : ''}.`
+          dirDetectada
+            ? `GPS y dirección detectados${coords.precisionMetros != null ? ` (±${coords.precisionMetros} m)` : ''}.`
+            : `GPS capturado${coords.precisionMetros != null ? ` (±${coords.precisionMetros} m)` : ''}.`
         );
       }
     } catch (err: unknown) {

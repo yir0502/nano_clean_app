@@ -32,8 +32,28 @@ export interface Sucursal {
   org_id: string;
   nombre: string;
   activo: boolean;
+  direccion?: string | null;
+  latitud?: number | null;
+  longitud?: number | null;
   created_at?: string;
   updated_at?: string;
+}
+
+export interface DireccionSugerencia {
+  titulo: string;
+  subtitulo: string;
+  direccion_completa: string;
+  lat: number;
+  lng: number;
+  fuente?: string;
+}
+
+export interface DistanciaMotoInfo {
+  distancia_km: number;
+  distancia_metros: number;
+  tiempo_moto_min: number;
+  tipo: 'ruta' | 'estimada';
+  origen_nombre?: string | null;
 }
 
 export interface PaginatedResponse<T> {
