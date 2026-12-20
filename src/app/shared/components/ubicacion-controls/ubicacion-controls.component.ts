@@ -47,17 +47,6 @@ export interface UbicacionCoordsEvent {
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="uc-wrap" [class.is-compact]="compacto()">
-      <div class="uc-chip-row" *ngIf="tieneCoords()">
-        <span class="uc-gps-chip">
-          <mat-icon aria-hidden="true">gps_fixed</mat-icon>
-          <span class="uc-chip-txt">
-            GPS · {{ coordsCortas() }}
-            <small *ngIf="ultimaPrecision() !== null">(±{{ ultimaPrecision() }} m)</small>
-          </span>
-          <button type="button" class="uc-chip-rm" (click)="limpiarCoords()" aria-label="Quitar coordenadas GPS">×</button>
-        </span>
-      </div>
-
       <div class="uc-num-row" *ngIf="mostrarCampoNumero()" [class.is-missing]="!numeroDraft().trim()">
         <span class="uc-num-hash" aria-hidden="true">#</span>
         <input
@@ -178,27 +167,12 @@ export interface UbicacionCoordsEvent {
       </span>
 
       <span class="uc-msg uc-msg--err" *ngIf="error()" role="alert">{{ error() }}</span>
-      <span class="uc-msg uc-msg--ok" *ngIf="okMsg()" role="status">{{ okMsg() }}</span>
     </div>
   `,
   styles: [`
     :host { display: block; width: 100%; }
     * { box-sizing: border-box; }
     .uc-wrap { display: grid; gap: 6px; margin-top: 2px; }
-    .uc-chip-row { display: flex; flex-wrap: wrap; gap: 6px; }
-    .uc-gps-chip {
-      display: inline-flex; align-items: center; gap: 5px; max-width: 100%;
-      padding: 4px 8px; border-radius: 99px;
-      background: #ecfdf5; border: 1px solid #a7f3d0; color: #047857;
-      font-size: 11px; font-weight: 700; font-family: var(--font-mono);
-      mat-icon { font-size: 14px; width: 14px; height: 14px; flex-shrink: 0; }
-      small { font-family: var(--font-ui); font-weight: 600; opacity: .85; }
-    }
-    .uc-chip-txt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-    .uc-chip-rm {
-      border: 0; background: none; color: #047857; font-size: 15px; line-height: 1;
-      padding: 0 2px; cursor: pointer; font-weight: 800; flex-shrink: 0;
-    }
     .uc-num-row {
       display: flex; align-items: center; gap: 6px; height: 34px; padding: 0 9px;
       border-radius: 9px; border: 1px solid #cbd5e1; background: #fff;
@@ -279,7 +253,6 @@ export interface UbicacionCoordsEvent {
     .uc-msg { font-size: 11.5px; font-weight: 600; }
     .uc-msg--info { color: #64748b; }
     .uc-msg--err { color: #b91c1c; }
-    .uc-msg--ok { color: #047857; }
     @media (min-width: 480px) {
       .uc-btns { display: flex; flex-wrap: wrap; }
       .uc-btn { justify-content: flex-start; }
@@ -318,9 +291,7 @@ export class UbicacionControlsComponent {
   readonly mostrarInputEnlace = signal(false);
   readonly enlaceDraft = signal('');
   readonly numeroDraft = signal('');
-  readonly ultimaPrecision = signal<number | null>(null);
   readonly error = signal<string | null>(null);
-  readonly okMsg = signal<string | null>(null);
 
   private ultimoNumeroAplicado = '';
   private ultimoDirEmitida: string | null = null;
@@ -335,9 +306,6 @@ export class UbicacionControlsComponent {
 
   readonly tieneCoords = computed(() => coordenadasValidas(this.lat(), this.lng()));
   readonly tieneOrigenCoords = computed(() => coordenadasValidas(this.origenLat(), this.origenLng()));
-  readonly coordsCortas = computed(() =>
-    this.tieneCoords() ? `${this.lat()!.toFixed(4)}, ${this.lng()!.toFixed(4)}` : ''
-  );
   readonly hayUbicacion = computed(() =>
     tieneUbicacion({ direccion: this.direccion(), lat: this.lat(), lng: this.lng() })
   );
@@ -425,26 +393,23 @@ export class UbicacionControlsComponent {
   async capturarGps(): Promise<void> {
     if (this.capturando()) return;
     this.error.set(null);
-    this.okMsg.set(null);
     this.capturando.set(true);
     this.resolviendoDireccion.set(false);
     try {
       const coords = await obtenerUbicacionDispositivo();
-      this.ultimaPrecision.set(coords.precisionMetros ?? null);
       this.coordsChange.emit({
         lat: coords.lat,
         lng: coords.lng,
         precisionMetros: coords.precisionMetros,
       });
 
-      let dirResuelta: string | null = null;
       if (typeof this.api?.obtenerDireccionPorCoordenadas === 'function') {
         this.resolviendoDireccion.set(true);
         const rawDir = await this.api.obtenerDireccionPorCoordenadas(coords.lat, coords.lng);
         if (rawDir) {
           const prevDir = (this.direccion() || '').trim();
           const prevNum = this.numeroDraft().trim();
-          dirResuelta =
+          const dirResuelta =
             mismaCalleDireccion(prevDir, rawDir) && prevNum
               ? aplicarNumeroADireccion(rawDir, prevNum)
               : rawDir;
@@ -455,13 +420,6 @@ export class UbicacionControlsComponent {
           this.direccionDetectada.emit(dirResuelta);
         }
       }
-
-      const accTxt = coords.precisionMetros != null ? ` (±${coords.precisionMetros} m)` : '';
-      this.okMsg.set(
-        dirResuelta
-          ? `GPS y dirección detectados${accTxt}.`
-          : `Ubicación GPS lista${accTxt}.`
-      );
     } catch (err: unknown) {
       this.error.set(err instanceof Error ? err.message : 'No se pudo obtener la ubicación GPS.');
     } finally {
@@ -471,8 +429,6 @@ export class UbicacionControlsComponent {
   }
 
   limpiarCoords(): void {
-    this.ultimaPrecision.set(null);
-    this.okMsg.set(null);
     this.error.set(null);
     this.distanciaApi.set(null);
     this.coordsChange.emit({ lat: null, lng: null });
@@ -509,9 +465,7 @@ export class UbicacionControlsComponent {
       this.error.set('No se encontraron coordenadas. Copia el enlace completo de Google Maps o escribe "lat, lng".');
       return;
     }
-    this.ultimaPrecision.set(null);
     this.error.set(null);
-    this.okMsg.set('Coordenadas detectadas correctamente.');
     this.enlaceDraft.set('');
     this.mostrarInputEnlace.set(false);
     this.coordsChange.emit({ lat: parsed.lat, lng: parsed.lng });
@@ -541,7 +495,6 @@ export class UbicacionControlsComponent {
     });
     const res = await firstValueFrom(ref.afterClosed());
     if (res) {
-      this.ultimaPrecision.set(res.precisionMetros ?? null);
       this.coordsChange.emit({
         lat: res.lat,
         lng: res.lng,
