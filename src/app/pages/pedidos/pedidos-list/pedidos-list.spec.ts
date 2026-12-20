@@ -5,7 +5,7 @@ import { ComponentFixture, TestBed, fakeAsync, flushMicrotasks, tick } from '@an
 import { MatDialog, type MatDialogConfig } from '@angular/material/dialog';
 import { MatSnackBar, type MatSnackBarConfig } from '@angular/material/snack-bar';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
-import { provideRouter } from '@angular/router';
+import { provideRouter, ActivatedRoute, convertToParamMap } from '@angular/router';
 import { EMPTY, type Observable, of } from 'rxjs';
 import { ApiClientService } from '../../../core/api-client.service';
 import type {
@@ -50,6 +50,7 @@ interface SetupOpts {
   sucursales?: Sucursal[];
   response?: PedidosPaginadosResponse;
   listError?: Error;
+  queryParams?: Record<string, string>;
 }
 
 interface ResumenOverrides extends Partial<Omit<PedidosResumen, 'por_estado'>> {
@@ -263,6 +264,9 @@ describe('PedidosListComponent', () => {
         { provide: MatSnackBar, useValue: snackStub },
         { provide: MatDialog, useValue: dialogStub },
         { provide: PedidoActionsService, useValue: actionsStub },
+        ...(opts?.queryParams
+          ? [{ provide: ActivatedRoute, useValue: { snapshot: { queryParamMap: convertToParamMap(opts.queryParams) } } }]
+          : []),
       ],
     })
       .overrideProvider(MatSnackBar, { useValue: snackStub })
@@ -279,7 +283,7 @@ describe('PedidosListComponent', () => {
   }
 
   describe('Activos, KPIs y sucursales', () => {
-    it('carga activos iniciales, renderiza KPIs con monto MXN y conteos vivos por etapa', async () => {
+    it('carga activos compactos sin KPI cards ni folio, con boton intuitivo de avance y conteos en filtros', async () => {
       await setup({
         response: makePage([makePedido({ estado: 'lavando' })], 1, {
           total: 7, en_proceso: 5, listos: 2, por_cobrar_count: 3, por_cobrar_monto: 1450,
@@ -291,16 +295,18 @@ describe('PedidosListComponent', () => {
       });
       const host = getHost();
       expect(host.querySelector('.new-order-btn')).toBeNull();
+      expect(host.querySelector('.kpis-grid')).toBeNull();
+      expect(host.querySelector('.order-folio')).toBeNull();
       expect(component.filtersExpanded()).toBeFalse();
       expect(host.querySelector('.filter-toolbar')).toBeNull();
-      expect(queryReq(host, '.kpi-card--proceso .kpi-val').textContent?.trim()).toBe('5');
-      expect(queryReq(host, '.kpi-card--proceso .kpi-sub').textContent?.trim()).toBe('7 activos en total');
-      expect(queryReq(host, '.kpi-card--listos .kpi-val').textContent?.trim()).toBe('2');
-      expect(queryReq(host, '.kpi-card--cobrar .kpi-val').textContent?.trim()).toBe('$1,450');
-      expect(queryReq(host, '.kpi-card--cobrar .kpi-sub').textContent?.trim()).toBe('3 pedidos con saldo');
+
+      const cta = queryReq<HTMLButtonElement>(host, '.order-card .act-cta');
+      expect(cta.textContent).toContain('Avanzar a Secando');
+      expect(cta.querySelector('.act-cta__arrow')).not.toBeNull();
+
       openFilters();
       expect(Array.from(host.querySelectorAll('.stage-chip .chip-cnt')).map((el) => el.textContent?.trim())).toEqual([
-        '7', '1', '2', '1', '1', '2',
+        '7', '1', '2', '1', '1', '2', '3',
       ]);
       const steps = Array.from(host.querySelectorAll('.order-progress__step'));
       expect(steps.length).toBe(5);
@@ -311,28 +317,34 @@ describe('PedidosListComponent', () => {
       expect(queryReq(host, '.order-progress__pct').textContent?.trim()).toBe('40%');
     });
 
-    it('KPIs Listos, Por cobrar y En proceso alternan filtros y chips filtran etapa', async () => {
+    it('chips de etapa y Por cobrar en Filtros alternan filtros y soporta queryParams iniciales', async () => {
       await setup();
       const host = getHost();
-      const listosBtn = queryReq<HTMLButtonElement>(host, '.kpi-card--listos');
+      openFilters();
 
-      await clickAndFlush(listosBtn);
+      await clickAndFlush(findBtn(host, '.stage-chip', 'Listo'));
       expect(component.estadoFiltro()).toBe('listo');
       expect(queryReq(host, '.filters-toggle-btn .flt-badge').textContent?.trim()).toBe('1');
-      await clickAndFlush(listosBtn);
-      expect(component.estadoFiltro()).toBe('');
 
-      await clickAndFlush(listosBtn);
-      await clickAndFlush(queryReq<HTMLButtonElement>(host, '.kpi-card--cobrar'));
+      await clickAndFlush(findBtn(host, '.stage-chip', 'Por cobrar'));
       expect(component.soloPorCobrar()).toBeTrue();
       expect(lastParams()).toEqual(jasmine.objectContaining({ activo: true, estado: 'listo', solo_por_cobrar: true }));
 
-      await clickAndFlush(queryReq<HTMLButtonElement>(host, '.kpi-card--proceso'));
-      expect([component.estadoFiltro(), component.soloPorCobrar(), lastParams()?.solo_por_cobrar]).toEqual(['', false, undefined]);
+      await clickAndFlush(findBtn(host, '.stage-chip', 'Por cobrar'));
+      expect([component.soloPorCobrar(), lastParams()?.solo_por_cobrar]).toEqual([false, undefined]);
 
-      openFilters();
       await clickAndFlush(findBtn(host, '.stage-chip', 'Lavando'));
       expect([component.estadoFiltro(), lastParams()?.estado]).toEqual(['lavando', 'lavando']);
+
+      fixture?.destroy();
+      fixture = null;
+      TestBed.resetTestingModule();
+
+      await setup({ queryParams: { estado: 'listo', solo_por_cobrar: '1' } });
+      expect([component.estadoFiltro(), component.soloPorCobrar()]).toEqual(['listo', true]);
+      expect(lastParams()).toEqual(
+        jasmine.objectContaining({ activo: true, estado: 'listo', solo_por_cobrar: true })
+      );
     });
 
     it('selector de sucursal renderiza chips con Todas para <= 4 sucursales y select para > 4', async () => {

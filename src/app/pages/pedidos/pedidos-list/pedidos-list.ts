@@ -13,7 +13,7 @@ import { MatDialog, MatDialogModule } from '@angular/material/dialog';
 import { MatIconModule } from '@angular/material/icon';
 import { MatSnackBar, MatSnackBarModule } from '@angular/material/snack-bar';
 import { MatTooltipModule } from '@angular/material/tooltip';
-import { Router, RouterLink } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 
 import { ApiClientService } from '../../../core/api-client.service';
@@ -105,6 +105,7 @@ const ACTIVOS_LIMIT = 100;
 const SEARCH_DEBOUNCE_MS = 300;
 const SCAN_INTER_KEY_MS = 65;
 const SCAN_MIN_LENGTH = 6;
+const ACTIVE_STAGE_SET = new Set<string>(['recibido', 'lavando', 'secando', 'doblando', 'listo']);
 
 const EMPTY_POR_ESTADO: PedidosPorEstadoCount = {
   recibido: 0,
@@ -143,6 +144,7 @@ const EMPTY_RESUMEN: PedidosResumen = {
 export class PedidosListComponent implements OnInit, OnDestroy {
   private readonly api = inject(ApiClientService);
   private readonly router = inject(Router);
+  private readonly route = inject(ActivatedRoute);
   private readonly snack = inject(MatSnackBar);
   private readonly dialog = inject(MatDialog);
   readonly pedidoActions = inject(PedidoActionsService);
@@ -198,23 +200,6 @@ export class PedidosListComponent implements OnInit, OnDestroy {
 
   readonly esActivos = computed<boolean>(() => this.vista() === 'activos');
   readonly esHistorial = computed<boolean>(() => this.vista() === 'historial');
-
-  readonly isEnProcesoActive = computed<boolean>(
-    () => this.esActivos() && this.estadoFiltro() === '' && !this.soloPorCobrar()
-  );
-
-  readonly enProcesoSubtitle = computed<string>(() => {
-    const total = this.resumen().total;
-    return total === 1 ? '1 activo en total' : `${total} activos en total`;
-  });
-
-  readonly porCobrarSubtitle = computed<string>(() => {
-    const count = this.resumen().por_cobrar_count;
-    if (count === 0) {
-      return 'Sin saldos pendientes';
-    }
-    return count === 1 ? '1 pedido con saldo' : `${count} pedidos con saldo`;
-  });
 
   readonly activeFiltersCount = computed<number>(() => {
     let count = 0;
@@ -316,6 +301,15 @@ export class PedidosListComponent implements OnInit, OnDestroy {
   });
 
   ngOnInit(): void {
+    const qp = this.route.snapshot.queryParamMap;
+    const estadoParam = (qp.get('estado') ?? '').trim().toLowerCase();
+    if (ACTIVE_STAGE_SET.has(estadoParam)) {
+      this.estadoFiltro.set(estadoParam as PedidoEstadoFilter);
+    }
+    const cobrarParam = (qp.get('solo_por_cobrar') ?? '').trim().toLowerCase();
+    if (cobrarParam === '1' || cobrarParam === 'true') {
+      this.soloPorCobrar.set(true);
+    }
     void this.cargarCatalogos();
     void this.fetchPedidos();
   }
@@ -450,23 +444,6 @@ export class PedidosListComponent implements OnInit, OnDestroy {
       return;
     }
     this.estadoFiltro.set(estado);
-    this.offset.set(0);
-    void this.fetchPedidos();
-  }
-
-  onKpiEnProcesoClick(): void {
-    if (this.estadoFiltro() === '' && !this.soloPorCobrar()) {
-      return;
-    }
-    this.estadoFiltro.set('');
-    this.soloPorCobrar.set(false);
-    this.offset.set(0);
-    void this.fetchPedidos();
-  }
-
-  toggleListosKpi(): void {
-    const nextEstado: PedidoEstadoFilter | '' = this.estadoFiltro() === 'listo' ? '' : 'listo';
-    this.estadoFiltro.set(nextEstado);
     this.offset.set(0);
     void this.fetchPedidos();
   }
@@ -884,10 +861,6 @@ export class PedidosListComponent implements OnInit, OnDestroy {
 
   getStageCount(stageKey: PedidoActiveStageKey): number {
     return this.resumen().por_estado[stageKey] ?? 0;
-  }
-
-  formatCurrency(value: number): string {
-    return formatCurrencyMXN(value);
   }
 
   trackByOrderCard(_index: number, card: OrderCardVm): string {

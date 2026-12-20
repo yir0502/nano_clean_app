@@ -2,9 +2,10 @@
   <ng-container *ngIf="loading()">
     <section class="resumen-skeleton" aria-busy="true" aria-label="Cargando resumen">
       <div class="sk-header"></div>
-      <div class="orders-grid">
-        <div class="sk-block sk-order"></div>
-        <div class="sk-block sk-order"></div>
+      <div class="orders-kpis-grid">
+        <div class="sk-block sk-order-kpi"></div>
+        <div class="sk-block sk-order-kpi"></div>
+        <div class="sk-block sk-order-kpi sk-order-kpi--wide"></div>
       </div>
 
       <div class="sk-header"></div>
@@ -59,76 +60,45 @@
         <span class="header-pill header-pill--orders">{{ activeOrdersCountLabel() }}</span>
       </div>
 
-      <div class="empty-orders" *ngIf="activeOrderCards().length === 0">
-        <span class="empty-orders__icon">
-          <mat-icon aria-hidden="true">check_circle_outline</mat-icon>
-        </span>
-        <h3>Todo al día</h3>
-        <p>No hay pedidos activos en proceso en este momento.</p>
-        <a mat-flat-button color="primary" class="empty-cta" routerLink="/pedidos/nuevo">
-          <mat-icon aria-hidden="true">add_circle_outline</mat-icon>
-          <span>Recibir Pedido</span>
+      <div class="orders-kpis-grid" aria-label="Resumen de pedidos activos">
+        <a class="kpi-card kpi-card--proceso" routerLink="/pedidos">
+          <div class="kpi-top">
+            <span class="kpi-label">En proceso</span>
+            <span class="kpi-icon-badge">
+              <mat-icon aria-hidden="true">local_laundry_service</mat-icon>
+            </span>
+          </div>
+          <div class="kpi-value">{{ pedidosResumen().en_proceso }}</div>
+          <div class="kpi-subtitle">{{ enProcesoSubtitle() }}</div>
         </a>
-      </div>
 
-      <div class="orders-grid" *ngIf="activeOrderCards().length > 0">
-        <article
-          *ngFor="let card of activeOrderCards(); trackBy: trackByOrderId"
-          class="order-card"
-          [ngClass]="card.stage.cssClass"
-          [routerLink]="['/pedidos', card.pedido.id]">
-          <div class="order-card__head">
-            <div class="order-card__title-wrap">
-              <h3 class="order-customer">{{ card.pedido.cliente_nombre || 'Cliente general' }}</h3>
-              <span class="order-folio">{{ card.pedido.folio }}</span>
-            </div>
-            <div class="order-card__actions">
-              <button
-                type="button"
-                class="share-pill-btn"
-                (click)="sendWhatsapp(card.pedido, $event)"
-                [attr.aria-label]="'Compartir pedido ' + card.pedido.folio + ' por WhatsApp'">
-                <mat-icon aria-hidden="true">share</mat-icon>
-                <span>Compartir</span>
-              </button>
-              <mat-icon class="order-chevron" aria-hidden="true">chevron_right</mat-icon>
-            </div>
-          </div>
-
-          <div class="order-submeta">
-            <span class="branch-chip">
-              <mat-icon aria-hidden="true">store</mat-icon>
-              <span>{{ card.pedido.sucursal_nombre || 'Sin sucursal' }}</span>
-            </span>
-            <span class="order-due">
-              <mat-icon aria-hidden="true">event</mat-icon>
-              {{ card.dueDateLabel }}
-            </span>
-            <span *ngIf="card.hasDebt" class="charge-pill charge-pill--due">
-              Por cobrar {{ card.formattedSaldo }}
-            </span>
-            <span *ngIf="card.isPaid" class="charge-pill charge-pill--paid">
-              Pagado
+        <a
+          class="kpi-card kpi-card--listos"
+          routerLink="/pedidos"
+          [queryParams]="{ estado: 'listo' }">
+          <div class="kpi-top">
+            <span class="kpi-label">Listos</span>
+            <span class="kpi-icon-badge">
+              <mat-icon aria-hidden="true">check_circle</mat-icon>
             </span>
           </div>
+          <div class="kpi-value">{{ pedidosResumen().listos }}</div>
+          <div class="kpi-subtitle">Listos para entrega</div>
+        </a>
 
-          <div class="order-progress" [attr.aria-label]="'Etapa actual: ' + card.stage.label">
-            <span class="order-progress__label" [ngClass]="card.stage.cssClass">
-              <mat-icon aria-hidden="true">{{ card.stage.icon }}</mat-icon>
-              {{ card.stage.label }}
+        <a
+          class="kpi-card kpi-card--cobrar"
+          routerLink="/pedidos"
+          [queryParams]="{ solo_por_cobrar: '1' }">
+          <div class="kpi-top">
+            <span class="kpi-label">Por cobrar</span>
+            <span class="kpi-icon-badge">
+              <mat-icon aria-hidden="true">payments</mat-icon>
             </span>
-            <div class="order-progress__track">
-              <span
-                *ngFor="let step of activeStages"
-                class="order-progress__step"
-                [class.is-done]="step.index < card.stage.index"
-                [class.is-current]="step.index === card.stage.index"
-                [attr.title]="step.label">
-              </span>
-            </div>
-            <span class="order-progress__pct">{{ card.stage.percent }}%</span>
           </div>
-        </article>
+          <div class="kpi-value">{{ formatMxn(pedidosResumen().por_cobrar_monto) }}</div>
+          <div class="kpi-subtitle">{{ porCobrarPedidosSubtitle() }}</div>
+        </a>
       </div>
     </section>
 

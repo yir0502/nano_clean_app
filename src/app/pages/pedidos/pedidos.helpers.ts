@@ -319,42 +319,42 @@ export function getNextStatusAction(estado: string): NextStatusAction | null {
     case 'recibido':
       return {
         next: 'lavando',
-        label: 'Iniciar lavado',
+        label: 'Avanzar a Lavando',
         icon: 'local_laundry_service',
         colorClass: 'btn-lavando',
       };
     case 'lavando':
       return {
         next: 'secando',
-        label: 'Pasar a secado',
+        label: 'Avanzar a Secando',
         icon: 'dry',
         colorClass: 'btn-secando',
       };
     case 'secando':
       return {
         next: 'doblando',
-        label: 'Pasar a doblado',
+        label: 'Avanzar a Doblando',
         icon: 'layers',
         colorClass: 'btn-doblando',
       };
     case 'doblando':
       return {
         next: 'listo',
-        label: 'Marcar listo',
+        label: 'Avanzar a Listo',
         icon: 'check_circle',
         colorClass: 'btn-listo',
       };
     case 'en_proceso':
       return {
         next: 'listo',
-        label: 'Marcar listo',
+        label: 'Avanzar a Listo',
         icon: 'check_circle',
         colorClass: 'btn-listo',
       };
     case 'listo':
       return {
         next: 'entregado',
-        label: 'Entregar',
+        label: 'Entregar pedido',
         icon: 'inventory_2',
         colorClass: 'btn-entregar',
       };

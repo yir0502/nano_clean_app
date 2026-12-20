@@ -13,8 +13,13 @@ import {
   DashboardService,
   type DashboardUIResponse,
 } from '../../core/dashboard.service';
-import type { ClientStatsResponse, Pedido } from '../../core/models';
-import { PedidoActionsService } from '../../core/pedido-actions.service';
+import type {
+  ClientStatsResponse,
+  Pedido,
+  PedidosPaginadosQueryParams,
+  PedidosPaginadosResponse,
+  PedidosResumen,
+} from '../../core/models';
 import { ResumenComponent } from './resumen.component';
 import {
   CLIENTE_SEGMENT_COLORS,
@@ -46,11 +51,30 @@ interface DashboardServiceStub {
 
 interface ApiClientStub {
   listPedidos: jasmine.Spy<(params?: ListPedidosParams) => Promise<Pedido[]>>;
+  listPedidosPaginados: jasmine.Spy<
+    (params?: PedidosPaginadosQueryParams) => Promise<PedidosPaginadosResponse>
+  >;
   getClientStats: jasmine.Spy<() => Promise<ClientStatsResponse>>;
 }
 
-interface PedidoActionsStub {
-  sendWhatsapp: jasmine.Spy<(pedido: Pedido) => void>;
+function makePedidosResumen(overrides: Partial<PedidosResumen> = {}): PedidosResumen {
+  return {
+    total: 21,
+    en_proceso: 15,
+    listos: 6,
+    por_cobrar_count: 6,
+    por_cobrar_monto: 1515,
+    por_estado: {
+      recibido: 4,
+      lavando: 5,
+      secando: 4,
+      doblando: 2,
+      listo: 6,
+      entregado: 0,
+      cancelado: 0,
+    },
+    ...overrides,
+  };
 }
 
 function formatLocalIsoOffset(daysOffset: number, base: Date = new Date()): string {
@@ -600,7 +624,6 @@ describe('ResumenComponent', () => {
   let router: Router;
   let dashStub: DashboardServiceStub;
   let apiStub: ApiClientStub;
-  let pedidoActionsStub: PedidoActionsStub;
 
   async function flushAsync(): Promise<void> {
     await Promise.resolve();
@@ -610,39 +633,18 @@ describe('ResumenComponent', () => {
   }
 
   async function setupComponent(options?: {
-    pedidosActivos?: Pedido[];
+    pedidosResumen?: PedidosResumen;
     pedidosDeuda?: Pedido[];
     clientStats?: ClientStatsResponse;
     dashboard?: DashboardUIResponse;
     dashError?: Error;
     skipInitialFlush?: boolean;
     customDashPromise?: Promise<DashboardUIResponse>;
-    customActivosPromise?: Promise<Pedido[]>;
+    customPedidosPaginadosPromise?: Promise<PedidosPaginadosResponse>;
     customDeudaPromise?: Promise<Pedido[]>;
     customStatsPromise?: Promise<ClientStatsResponse>;
   }): Promise<void> {
-    const activosDefault: Pedido[] = [
-      makePedido({
-        id: 'ped-1',
-        folio: 'PED-001',
-        estado: 'lavando',
-        cliente_nombre: 'Ana Lopez',
-        sucursal_nombre: 'Centro',
-        monto_total: 250,
-        saldo_pendiente: 120,
-        fecha_entrega_estimada: '2026-11-25',
-      }),
-      makePedido({
-        id: 'ped-2',
-        folio: 'PED-002',
-        estado: 'listo',
-        cliente_nombre: 'Luis Gomez',
-        sucursal_nombre: 'Norte',
-        monto_total: 180,
-        saldo_pendiente: 0,
-        fecha_entrega_estimada: undefined,
-      }),
-    ];
+    const resumenDefault = options?.pedidosResumen ?? makePedidosResumen();
 
     const deudaDefault: Pedido[] = [
       makePedido({
@@ -676,20 +678,23 @@ describe('ResumenComponent', () => {
         if (params?.deuda) {
           return options?.customDeudaPromise ?? Promise.resolve(options?.pedidosDeuda ?? deudaDefault);
         }
-        return (
-          options?.customActivosPromise ??
-          Promise.resolve(options?.pedidosActivos ?? activosDefault)
-        );
+        return Promise.resolve([]);
+      }),
+      listPedidosPaginados: jasmine.createSpy('listPedidosPaginados').and.callFake(() => {
+        if (options?.customPedidosPaginadosPromise) {
+          return options.customPedidosPaginadosPromise;
+        }
+        return Promise.resolve({
+          data: [],
+          count: resumenDefault.total,
+          resumen: resumenDefault,
+        });
       }),
       getClientStats: jasmine
         .createSpy('getClientStats')
         .and.callFake(
           () => options?.customStatsPromise ?? Promise.resolve(options?.clientStats ?? makeClientStats())
         ),
-    };
-
-    pedidoActionsStub = {
-      sendWhatsapp: jasmine.createSpy('sendWhatsapp'),
     };
 
     await TestBed.configureTestingModule({
@@ -699,6 +704,7 @@ describe('ResumenComponent', () => {
         provideNoopAnimations(),
         provideRouter([
           { path: 'resumen', component: DummyRouteComponent },
+          { path: 'pedidos', component: DummyRouteComponent },
           { path: 'pedidos/nuevo', component: DummyRouteComponent },
           { path: 'pedidos/:id', component: DummyRouteComponent },
           { path: 'movimientos', component: DummyRouteComponent },
@@ -707,7 +713,6 @@ describe('ResumenComponent', () => {
         ]),
         { provide: DashboardService, useValue: dashStub },
         { provide: ApiClientService, useValue: apiStub },
-        { provide: PedidoActionsService, useValue: pedidoActionsStub },
       ],
     }).compileComponents();
 
@@ -727,144 +732,64 @@ describe('ResumenComponent', () => {
   });
 
   describe('Pedidos en Curso', () => {
-    it('no renderiza enlace Ver todos ni boton de eliminar y muestra contador, 5 pasos, badges y enlaces', async () => {
+    it('reemplaza la lista de pedidos por las 3 KPI cards con totales reales y enlaces a Pedidos', async () => {
       await setupComponent();
 
+      expect(apiStub.listPedidosPaginados).toHaveBeenCalledOnceWith({
+        activo: true,
+        limit: 1,
+        offset: 0,
+      });
+
       const host = fixture.nativeElement as HTMLElement;
-      const allActionTexts = Array.from(host.querySelectorAll('a, button')).map((el) =>
-        (el.textContent ?? '').trim().toLowerCase()
+      expect(host.querySelectorAll('.order-card').length).toBe(0);
+      expect(host.querySelector('.header-pill--orders')?.textContent?.trim()).toBe('21 activos');
+
+      const procesoCard = host.querySelector('a.kpi-card--proceso') as HTMLAnchorElement;
+      const listosCard = host.querySelector('a.kpi-card--listos') as HTMLAnchorElement;
+      const cobrarCard = host.querySelector('a.kpi-card--cobrar') as HTMLAnchorElement;
+
+      expect(procesoCard.querySelector('.kpi-label')?.textContent?.trim()).toBe('En proceso');
+      expect(procesoCard.querySelector('.kpi-value')?.textContent?.trim()).toBe('15');
+      expect(procesoCard.querySelector('.kpi-subtitle')?.textContent?.trim()).toBe(
+        '21 activos en total'
       );
-      expect(allActionTexts.some((txt) => txt.includes('ver todos'))).toBeFalse();
-      expect(allActionTexts.some((txt) => txt.includes('eliminar'))).toBeFalse();
+      expect(procesoCard.getAttribute('href')).toBe('/pedidos');
 
-      const allIcons = Array.from(host.querySelectorAll('mat-icon')).map((el) =>
-        (el.textContent ?? '').trim()
+      expect(listosCard.querySelector('.kpi-label')?.textContent?.trim()).toBe('Listos');
+      expect(listosCard.querySelector('.kpi-value')?.textContent?.trim()).toBe('6');
+      expect(listosCard.querySelector('.kpi-subtitle')?.textContent?.trim()).toBe(
+        'Listos para entrega'
       );
-      expect(allIcons).not.toContain('delete');
-      expect(allIcons).not.toContain('delete_outline');
+      expect(listosCard.getAttribute('href')).toBe('/pedidos?estado=listo');
 
-      const allLinks = fixture.debugElement
-        .queryAll(By.directive(RouterLink))
-        .map((dbg) => router.serializeUrl(dbg.injector.get(RouterLink).urlTree!));
-      expect(allLinks).not.toContain('/pedidos');
-
-      expect(host.querySelector('.header-pill--orders')?.textContent?.trim()).toBe('2 activos');
-
-      const orderCards = host.querySelectorAll('.order-card');
-      expect(orderCards.length).toBe(2);
-
-      const card1 = orderCards[0] as HTMLElement;
-      const steps1 = Array.from(card1.querySelectorAll('.order-progress__step'));
-      expect(steps1.length).toBe(5);
-      expect(steps1.map((s) => s.getAttribute('title'))).toEqual([
-        'Recibido',
-        'Lavando',
-        'Secando',
-        'Doblando',
-        'Listo',
-      ]);
-      expect(steps1[0].classList.contains('is-done')).toBeTrue();
-      expect(steps1[1].classList.contains('is-current')).toBeTrue();
-      expect(steps1[2].classList.contains('is-done')).toBeFalse();
-      expect(steps1[2].classList.contains('is-current')).toBeFalse();
-      expect(card1.querySelector('.order-progress')?.getAttribute('aria-label')).toBe(
-        'Etapa actual: Lavando'
+      expect(cobrarCard.querySelector('.kpi-label')?.textContent?.trim()).toBe('Por cobrar');
+      expect(cobrarCard.querySelector('.kpi-value')?.textContent?.trim()).toBe('$1,515');
+      expect(cobrarCard.querySelector('.kpi-subtitle')?.textContent?.trim()).toBe(
+        '6 pedidos con saldo'
       );
-      expect(card1.querySelector('.order-progress__pct')?.textContent?.trim()).toBe('40%');
-      expect(card1.querySelector('.stage-badge')).toBeNull();
-      expect(
-        card1.querySelector('.order-progress__label')?.classList.contains('stage--lavando')
-      ).toBeTrue();
-      expect(card1.querySelector('.charge-pill--due')?.textContent?.trim()).toBe('Por cobrar $120');
-      expect(card1.querySelector('.charge-pill--paid')).toBeNull();
-
-      const card2 = orderCards[1] as HTMLElement;
-      const steps2 = Array.from(card2.querySelectorAll('.order-progress__step'));
-      expect(steps2.filter((s) => s.classList.contains('is-done')).length).toBe(4);
-      expect(steps2[4].classList.contains('is-current')).toBeTrue();
-      expect(card2.querySelector('.order-progress')?.getAttribute('aria-label')).toBe(
-        'Etapa actual: Listo'
-      );
-      expect(card2.querySelector('.order-progress__pct')?.textContent?.trim()).toBe('100%');
-      expect(card2.querySelector('.charge-pill--paid')?.textContent?.trim()).toBe('Pagado');
-      expect(card2.querySelector('.charge-pill--due')).toBeNull();
-      expect(card2.querySelector('.order-due')?.textContent).toContain('Sin fecha');
-
-      const orderDebugEls = fixture.debugElement.queryAll(By.css('.order-card'));
-      expect(
-        router.serializeUrl(orderDebugEls[0].injector.get(RouterLink).urlTree!)
-      ).toBe('/pedidos/ped-1');
-      expect(
-        router.serializeUrl(orderDebugEls[1].injector.get(RouterLink).urlTree!)
-      ).toBe('/pedidos/ped-2');
+      expect(cobrarCard.getAttribute('href')).toBe('/pedidos?solo_por_cobrar=1');
     });
 
-    it('formatea contador singular 1 activo y soporta las etapas recibido, secando y doblando', async () => {
+    it('formatea contador y subtitulos singulares en las KPI cards de pedidos', async () => {
       await setupComponent({
-        pedidosActivos: [makePedido({ id: 'ped-solo', estado: 'secando' })],
+        pedidosResumen: makePedidosResumen({
+          total: 1,
+          en_proceso: 1,
+          listos: 0,
+          por_cobrar_count: 1,
+          por_cobrar_monto: 120,
+        }),
       });
 
       const host = fixture.nativeElement as HTMLElement;
       expect(host.querySelector('.header-pill--orders')?.textContent?.trim()).toBe('1 activo');
-      expect(host.querySelector('.order-progress')?.getAttribute('aria-label')).toBe(
-        'Etapa actual: Secando'
+      expect(host.querySelector('.kpi-card--proceso .kpi-subtitle')?.textContent?.trim()).toBe(
+        '1 activo en total'
       );
-      expect(host.querySelector('.order-progress__pct')?.textContent?.trim()).toBe('60%');
-
-      fixture.destroy();
-      TestBed.resetTestingModule();
-
-      await setupComponent({
-        pedidosActivos: [
-          makePedido({ id: 'p-rec', estado: 'recibido' }),
-          makePedido({ id: 'p-dob', estado: 'doblando' }),
-        ],
-      });
-
-      const host2 = fixture.nativeElement as HTMLElement;
-      const cards = host2.querySelectorAll('.order-card');
-      expect(cards[0].querySelector('.order-progress__pct')?.textContent?.trim()).toBe('20%');
-      expect(cards[1].querySelector('.order-progress__pct')?.textContent?.trim()).toBe('80%');
-    });
-
-    it('boton Compartir invoca pedidoActions.sendWhatsapp y detiene propagacion y preventDefault', async () => {
-      const pedidoTarget = makePedido({
-        id: 'ped-share',
-        folio: 'PED-900',
-        estado: 'doblando',
-      });
-      await setupComponent({ pedidosActivos: [pedidoTarget] });
-
-      const navigateSpy = spyOn(router, 'navigateByUrl').and.resolveTo(true);
-      const host = fixture.nativeElement as HTMLElement;
-      const shareBtn = host.querySelector('.order-card button.share-pill-btn') as HTMLButtonElement;
-      expect(shareBtn).not.toBeNull();
-      expect(shareBtn.textContent).toContain('Compartir');
-
-      const clickEvent = new MouseEvent('click', { bubbles: true, cancelable: true });
-      const stopSpy = spyOn(clickEvent, 'stopPropagation').and.callThrough();
-      const preventSpy = spyOn(clickEvent, 'preventDefault').and.callThrough();
-
-      shareBtn.dispatchEvent(clickEvent);
-      fixture.detectChanges();
-
-      expect(pedidoActionsStub.sendWhatsapp).toHaveBeenCalledOnceWith(pedidoTarget);
-      expect(stopSpy).toHaveBeenCalled();
-      expect(preventSpy).toHaveBeenCalled();
-      expect(clickEvent.defaultPrevented).toBeTrue();
-      expect(navigateSpy).not.toHaveBeenCalled();
-
-      // Clic directo en la tarjeta si navega al detalle del pedido
-      const orderCard = host.querySelector('.order-card') as HTMLElement;
-      orderCard.click();
-      fixture.detectChanges();
-      expect(navigateSpy).toHaveBeenCalledTimes(1);
-      const navigatedTarget = navigateSpy.calls.mostRecent().args[0];
-      expect(
-        typeof navigatedTarget === 'string'
-          ? navigatedTarget
-          : router.serializeUrl(navigatedTarget)
-      ).toBe('/pedidos/ped-share');
+      expect(host.querySelector('.kpi-card--cobrar .kpi-subtitle')?.textContent?.trim()).toBe(
+        '1 pedido con saldo'
+      );
     });
   });
 
@@ -989,7 +914,8 @@ describe('ResumenComponent', () => {
     it('cambiar rango a 6m y 12m solo consulta DashboardService con limit_recientes: 5 sin recargar pedidos ni clientes', async () => {
       await setupComponent();
 
-      expect(apiStub.listPedidos).toHaveBeenCalledTimes(2);
+      expect(apiStub.listPedidos).toHaveBeenCalledTimes(1);
+      expect(apiStub.listPedidosPaginados).toHaveBeenCalledTimes(1);
       expect(apiStub.getClientStats).toHaveBeenCalledTimes(1);
       expect(dashStub.get).toHaveBeenCalledOnceWith(
         jasmine.objectContaining({
@@ -999,6 +925,7 @@ describe('ResumenComponent', () => {
       );
 
       apiStub.listPedidos.calls.reset();
+      apiStub.listPedidosPaginados.calls.reset();
       apiStub.getClientStats.calls.reset();
       dashStub.get.calls.reset();
 
@@ -1020,6 +947,7 @@ describe('ResumenComponent', () => {
         limit_recientes: 5,
       });
       expect(apiStub.listPedidos).not.toHaveBeenCalled();
+      expect(apiStub.listPedidosPaginados).not.toHaveBeenCalled();
       expect(apiStub.getClientStats).not.toHaveBeenCalled();
 
       dashStub.get.calls.reset();
@@ -1235,14 +1163,14 @@ describe('ResumenComponent', () => {
 
   describe('Estados de carga, error y vacios', () => {
     it('muestra skeleton .resumen-skeleton mientras loading() es true y lo oculta al resolver', async () => {
-      const activosDef = createDeferred<Pedido[]>();
+      const pedidosDef = createDeferred<PedidosPaginadosResponse>();
       const deudaDef = createDeferred<Pedido[]>();
       const statsDef = createDeferred<ClientStatsResponse>();
       const dashDef = createDeferred<DashboardUIResponse>();
 
       await setupComponent({
         skipInitialFlush: true,
-        customActivosPromise: activosDef.promise,
+        customPedidosPaginadosPromise: pedidosDef.promise,
         customDeudaPromise: deudaDef.promise,
         customStatsPromise: statsDef.promise,
         customDashPromise: dashDef.promise,
@@ -1253,10 +1181,11 @@ describe('ResumenComponent', () => {
       const skeleton = host.querySelector('.resumen-skeleton');
       expect(skeleton).not.toBeNull();
       expect(skeleton?.getAttribute('aria-busy')).toBe('true');
+      expect(host.querySelectorAll('.sk-order-kpi').length).toBe(3);
       expect(host.querySelector('.resumen-section')).toBeNull();
       expect(host.querySelector('.state-card--error')).toBeNull();
 
-      activosDef.resolve([makePedido()]);
+      pedidosDef.resolve({ data: [], count: 0, resumen: makePedidosResumen() });
       deudaDef.resolve([]);
       statsDef.resolve(makeClientStats());
       dashDef.resolve(makeDashboardResponse());
@@ -1289,12 +1218,18 @@ describe('ResumenComponent', () => {
 
       expect(host.querySelector('.state-card--error')).toBeNull();
       expect(host.querySelector('.kpi-card--hero .kpi-value')?.textContent?.trim()).toBe('$15,000');
-      expect(host.querySelectorAll('.order-card').length).toBe(2);
+      expect(host.querySelectorAll('.orders-kpis-grid .kpi-card').length).toBe(3);
     });
 
-    it('renderiza estados vacios de pedidos con CTA Recibir Pedido, graficas vacias y movimientos vacios', async () => {
+    it('renderiza ceros en KPI cards de pedidos, graficas vacias y movimientos vacios', async () => {
       await setupComponent({
-        pedidosActivos: [],
+        pedidosResumen: makePedidosResumen({
+          total: 0,
+          en_proceso: 0,
+          listos: 0,
+          por_cobrar_count: 0,
+          por_cobrar_monto: 0,
+        }),
         pedidosDeuda: [],
         clientStats: makeClientStats({
           total: 0,
@@ -1312,14 +1247,15 @@ describe('ResumenComponent', () => {
       const host = fixture.nativeElement as HTMLElement;
 
       expect(host.querySelector('.header-pill--orders')?.textContent?.trim()).toBe('0 activos');
-      const emptyOrders = host.querySelector('.empty-orders') as HTMLElement;
-      expect(emptyOrders).not.toBeNull();
-      expect(emptyOrders.textContent).toContain('Todo al día');
-
-      const emptyCta = emptyOrders.querySelector('a.empty-cta') as HTMLAnchorElement;
-      expect(emptyCta).not.toBeNull();
-      expect(emptyCta.textContent).toContain('Recibir Pedido');
-      expect(emptyCta.getAttribute('href')).toBe('/pedidos/nuevo');
+      expect(host.querySelector('.kpi-card--proceso .kpi-value')?.textContent?.trim()).toBe('0');
+      expect(host.querySelector('.kpi-card--proceso .kpi-subtitle')?.textContent?.trim()).toBe(
+        'Sin pedidos activos'
+      );
+      expect(host.querySelector('.kpi-card--listos .kpi-value')?.textContent?.trim()).toBe('0');
+      expect(host.querySelector('.kpi-card--cobrar .kpi-value')?.textContent?.trim()).toBe('$0');
+      expect(host.querySelector('.kpi-card--cobrar .kpi-subtitle')?.textContent?.trim()).toBe(
+        'Sin saldos pendientes'
+      );
 
       expect(host.querySelector('.kpi-card--hero .kpi-subtitle')?.textContent?.trim()).toBe(
         'Sin movimientos en el mes'

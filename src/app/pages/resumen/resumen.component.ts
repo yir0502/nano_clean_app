@@ -18,16 +18,18 @@ import {
   DashboardService,
   type DashboardUIResponse,
 } from '../../core/dashboard.service';
-import type { ClientStatsResponse, Pedido } from '../../core/models';
-import { PedidoActionsService } from '../../core/pedido-actions.service';
+import type {
+  ClientStatsResponse,
+  Pedido,
+  PedidosPorEstadoCount,
+  PedidosResumen,
+} from '../../core/models';
 import {
   type AggregatedFinancialSeries,
   CLIENTE_SEGMENT_COLORS,
   type ClientesSegmentSummary,
   DEUDA_SEVERITY_COLORS,
   type DeudaSeveritySummary,
-  PEDIDO_ACTIVE_STAGES,
-  type PedidoStageMeta,
   type ResumenChartInsights,
   type ResumenRange,
   aggregateFinancialSeries,
@@ -41,7 +43,6 @@ import {
   formatCurrentMonthLabel,
   formatPaymentMethod,
   formatRecentMovementDate,
-  getPedidoStageMeta,
 } from './resumen.helpers';
 
 ChartJS.register(...registerables);
@@ -63,14 +64,24 @@ const DARK_TOOLTIP_BASE = {
   bodyFont: { family: FONT_FAMILY, size: 12, weight: 500 },
 };
 
-export interface ActiveOrderCardVm {
-  pedido: Pedido;
-  stage: PedidoStageMeta;
-  dueDateLabel: string;
-  hasDebt: boolean;
-  isPaid: boolean;
-  formattedSaldo: string;
-}
+const EMPTY_POR_ESTADO: PedidosPorEstadoCount = {
+  recibido: 0,
+  lavando: 0,
+  secando: 0,
+  doblando: 0,
+  listo: 0,
+  entregado: 0,
+  cancelado: 0,
+};
+
+const EMPTY_PEDIDOS_RESUMEN: PedidosResumen = {
+  total: 0,
+  en_proceso: 0,
+  listos: 0,
+  por_cobrar_count: 0,
+  por_cobrar_monto: 0,
+  por_estado: EMPTY_POR_ESTADO,
+};
 
 export interface RecentMovementCardVm {
   item: DashboardReciente;
@@ -92,12 +103,10 @@ export interface RecentMovementCardVm {
 export class ResumenComponent implements OnInit {
   private readonly dash = inject(DashboardService);
   private readonly api = inject(ApiClientService);
-  readonly pedidoActions = inject(PedidoActionsService);
 
   private fetchSeq = 0;
 
   readonly mainChartType: 'line' = 'line';
-  readonly activeStages = PEDIDO_ACTIVE_STAGES;
   readonly currentMonthLabel = formatCurrentMonthLabel();
   readonly rangeOptions: ReadonlyArray<{ value: ResumenRange; label: string }> = [
     { value: '3m', label: '3m' },
@@ -110,7 +119,7 @@ export class ResumenComponent implements OnInit {
   readonly error = signal<string | null>(null);
   readonly range = signal<ResumenRange>('3m');
 
-  readonly pedidosActivos = signal<Pedido[]>([]);
+  readonly pedidosResumen = signal<PedidosResumen>(EMPTY_PEDIDOS_RESUMEN);
   readonly pedidosConDeuda = signal<Pedido[]>([]);
   readonly clientStats = signal<ClientStatsResponse | null>(null);
   readonly dashboardData = signal<DashboardUIResponse | null>(null);
@@ -159,28 +168,25 @@ export class ResumenComponent implements OnInit {
   );
 
   readonly activeOrdersCountLabel = computed<string>(() => {
-    const count = this.pedidosActivos().length;
+    const count = this.pedidosResumen().total;
     return count === 1 ? '1 activo' : `${count} activos`;
   });
 
-  readonly activeOrderCards = computed<ActiveOrderCardVm[]>(() =>
-    this.pedidosActivos().map((pedido) => {
-      const saldo = this.toFiniteNumber(pedido.saldo_pendiente);
-      const montoTotal = this.toFiniteNumber(pedido.monto_total);
-      const hasDebt = saldo > 0;
-      const isPaid = saldo === 0 && montoTotal > 0;
-      return {
-        pedido,
-        stage: getPedidoStageMeta(pedido.estado),
-        dueDateLabel: pedido.fecha_entrega_estimada
-          ? formatRecentMovementDate(null, pedido.fecha_entrega_estimada)
-          : 'Sin fecha',
-        hasDebt,
-        isPaid,
-        formattedSaldo: formatCurrencyMXN(saldo),
-      };
-    })
-  );
+  readonly enProcesoSubtitle = computed<string>(() => {
+    const total = this.pedidosResumen().total;
+    if (total === 0) {
+      return 'Sin pedidos activos';
+    }
+    return total === 1 ? '1 activo en total' : `${total} activos en total`;
+  });
+
+  readonly porCobrarPedidosSubtitle = computed<string>(() => {
+    const count = this.pedidosResumen().por_cobrar_count;
+    if (count === 0) {
+      return 'Sin saldos pendientes';
+    }
+    return count === 1 ? '1 pedido con saldo' : `${count} pedidos con saldo`;
+  });
 
   readonly aggregatedSeries = computed<AggregatedFinancialSeries>(() =>
     aggregateFinancialSeries(this.dashboardData()?.por_dia ?? [], this.range())
@@ -571,8 +577,8 @@ export class ResumenComponent implements OnInit {
 
     try {
       const { desde, hasta } = calculateRangeDates(this.range());
-      const [pedidos, deudas, statsClientes, dashResp] = await Promise.all([
-        this.api.listPedidos({ activo: true, limit: 4 }),
+      const [pedidosResp, deudas, statsClientes, dashResp] = await Promise.all([
+        this.api.listPedidosPaginados({ activo: true, limit: 1, offset: 0 }),
         this.api.listPedidos({ deuda: true }),
         this.api.getClientStats(),
         this.dash.get({
@@ -587,7 +593,7 @@ export class ResumenComponent implements OnInit {
         return;
       }
 
-      this.pedidosActivos.set(Array.isArray(pedidos) ? pedidos.slice(0, 4) : []);
+      this.pedidosResumen.set(this.normalizePedidosResumen(pedidosResp?.resumen));
       this.pedidosConDeuda.set(Array.isArray(deudas) ? deudas : []);
       this.clientStats.set(statsClientes ?? null);
       this.dashboardData.set(dashResp ?? null);
@@ -651,12 +657,6 @@ export class ResumenComponent implements OnInit {
     }
   }
 
-  sendWhatsapp(pedido: Pedido, event: Event): void {
-    event.stopPropagation();
-    event.preventDefault();
-    this.pedidoActions.sendWhatsapp(pedido);
-  }
-
   stopEventPropagation(event: Event): void {
     event.stopPropagation();
   }
@@ -665,12 +665,31 @@ export class ResumenComponent implements OnInit {
     return formatCurrencyMXN(value);
   }
 
-  trackByOrderId(_index: number, vm: ActiveOrderCardVm): string {
-    return vm.pedido.id;
-  }
-
   trackByMovementId(_index: number, vm: RecentMovementCardVm): string {
     return vm.item.id;
+  }
+
+  private normalizePedidosResumen(raw: PedidosResumen | null | undefined): PedidosResumen {
+    if (!raw) {
+      return EMPTY_PEDIDOS_RESUMEN;
+    }
+    const porEstado = raw.por_estado;
+    return {
+      total: Math.max(0, this.toFiniteNumber(raw.total)),
+      en_proceso: Math.max(0, this.toFiniteNumber(raw.en_proceso)),
+      listos: Math.max(0, this.toFiniteNumber(raw.listos)),
+      por_cobrar_count: Math.max(0, this.toFiniteNumber(raw.por_cobrar_count)),
+      por_cobrar_monto: Math.max(0, this.toFiniteNumber(raw.por_cobrar_monto)),
+      por_estado: {
+        recibido: Math.max(0, this.toFiniteNumber(porEstado?.recibido)),
+        lavando: Math.max(0, this.toFiniteNumber(porEstado?.lavando)),
+        secando: Math.max(0, this.toFiniteNumber(porEstado?.secando)),
+        doblando: Math.max(0, this.toFiniteNumber(porEstado?.doblando)),
+        listo: Math.max(0, this.toFiniteNumber(porEstado?.listo)),
+        entregado: Math.max(0, this.toFiniteNumber(porEstado?.entregado)),
+        cancelado: Math.max(0, this.toFiniteNumber(porEstado?.cancelado)),
+      },
+    };
   }
 
   private toFiniteNumber(value: unknown): number {

@@ -147,6 +147,15 @@
         <span>{{ st.label }}</span>
         <span class="chip-cnt">{{ getStageCount(st.key) }}</span>
       </button>
+      <button
+        type="button"
+        class="stage-chip stage-chip--debt"
+        [class.active]="soloPorCobrar()"
+        [attr.aria-pressed]="soloPorCobrar()"
+        (click)="toggleSoloPorCobrar()">
+        <span>Por cobrar</span>
+        <span class="chip-cnt">{{ resumen().por_cobrar_count }}</span>
+      </button>
     </div>
 
     <div class="hist-filters" *ngIf="esHistorial()">
@@ -200,69 +209,6 @@
       <mat-icon aria-hidden="true">error_outline</mat-icon>
       <span>{{ rangeErr }}</span>
     </p>
-  </section>
-
-  <section
-    class="kpis-grid"
-    *ngIf="esActivos() && loading()"
-    aria-busy="true"
-    aria-label="Cargando indicadores">
-    <div class="sk-block sk-kpi"></div>
-    <div class="sk-block sk-kpi"></div>
-    <div class="sk-block sk-kpi sk-kpi--wide"></div>
-  </section>
-
-  <section
-    class="kpis-grid"
-    *ngIf="esActivos() && !loading() && !error()"
-    aria-label="Resumen de pedidos activos">
-    <button
-      type="button"
-      class="kpi-card kpi-card--proceso"
-      [class.active]="isEnProcesoActive()"
-      [attr.aria-pressed]="isEnProcesoActive()"
-      (click)="onKpiEnProcesoClick()">
-      <div class="kpi-top">
-        <span class="kpi-label">En proceso</span>
-        <span class="kpi-icon">
-          <mat-icon aria-hidden="true">local_laundry_service</mat-icon>
-        </span>
-      </div>
-      <div class="kpi-val">{{ resumen().en_proceso }}</div>
-      <div class="kpi-sub">{{ enProcesoSubtitle() }}</div>
-    </button>
-
-    <button
-      type="button"
-      class="kpi-card kpi-card--listos"
-      [class.active]="estadoFiltro() === 'listo'"
-      [attr.aria-pressed]="estadoFiltro() === 'listo'"
-      (click)="toggleListosKpi()">
-      <div class="kpi-top">
-        <span class="kpi-label">Listos</span>
-        <span class="kpi-icon">
-          <mat-icon aria-hidden="true">check_circle</mat-icon>
-        </span>
-      </div>
-      <div class="kpi-val">{{ resumen().listos }}</div>
-      <div class="kpi-sub">Listos para entrega</div>
-    </button>
-
-    <button
-      type="button"
-      class="kpi-card kpi-card--cobrar"
-      [class.active]="soloPorCobrar()"
-      [attr.aria-pressed]="soloPorCobrar()"
-      (click)="toggleSoloPorCobrar()">
-      <div class="kpi-top">
-        <span class="kpi-label">Por cobrar</span>
-        <span class="kpi-icon">
-          <mat-icon aria-hidden="true">payments</mat-icon>
-        </span>
-      </div>
-      <div class="kpi-val">{{ formatCurrency(resumen().por_cobrar_monto) }}</div>
-      <div class="kpi-sub">{{ porCobrarSubtitle() }}</div>
-    </button>
   </section>
 
   <section
@@ -337,6 +283,7 @@
     <article
       *ngFor="let card of orderCards(); trackBy: trackByOrderCard"
       class="order-card"
+      [ngClass]="card.stage.cssClass"
       [class.is-history]="esHistorial()">
       <header class="order-card__top">
         <span class="branch-pill">
@@ -387,9 +334,7 @@
           </span>
         </div>
 
-        <div class="order-submeta">
-          <span class="order-folio">{{ card.pedido.folio }}</span>
-
+        <div class="order-submeta" *ngIf="card.tieneDomicilio || card.hasDebt || card.isPaid || esHistorial()">
           <span *ngIf="card.tieneDomicilio" class="delivery-pill">
             <mat-icon aria-hidden="true">local_shipping</mat-icon>
             <span>Domicilio</span>
@@ -478,7 +423,10 @@
           <mat-icon aria-hidden="true">
             {{ processingId() === card.pedido.id ? 'hourglass_top' : nextStep.icon }}
           </mat-icon>
-          <span>{{ processingId() === card.pedido.id ? 'Guardando...' : nextStep.label }}</span>
+          <span class="act-cta__txt">{{ processingId() === card.pedido.id ? 'Guardando...' : nextStep.label }}</span>
+          <span class="act-cta__arrow" *ngIf="processingId() !== card.pedido.id" aria-hidden="true">
+            <mat-icon>arrow_forward</mat-icon>
+          </span>
         </button>
 
         <button
