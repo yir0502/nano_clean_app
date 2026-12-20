@@ -1,18 +1,30 @@
 import { CommonModule } from '@angular/common';
-import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import {
+  AfterViewInit,
+  ChangeDetectionStrategy,
+  Component,
+  ElementRef,
+  OnDestroy,
+  ViewChild,
+  computed,
+  inject,
+  signal,
+} from '@angular/core';
 import { MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
 import { MatIconModule } from '@angular/material/icon';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
-import { DomSanitizer, SafeResourceUrl } from '@angular/platform-browser';
+import * as L from 'leaflet';
+import { firstValueFrom } from 'rxjs';
+import { ApiClientService } from '../../../core/api-client.service';
 import {
   type CoordenadasGps,
   construirUrlGoogleMapsPin,
   construirUrlGoogleMapsRuta,
-  construirUrlMapaEmbedGoogle,
-  construirUrlMapaEmbedOsm,
   coordenadasValidas,
   formatearCoordenadas,
+  normalizarCoordenada,
   obtenerUbicacionDispositivo,
+  parsearCoordenadasDesdeTexto,
 } from '../../../core/ubicacion.helpers';
 
 export interface UbicacionMapaDialogData {
@@ -30,6 +42,26 @@ export interface UbicacionMapaDialogResult {
   lat: number;
   lng: number;
   precisionMetros?: number | null;
+}
+
+const MEXICO_CENTER: [number, number] = [23.6345, -102.5528];
+const MEXICO_ZOOM = 5;
+
+function crearPinIcon(exacto: boolean): L.DivIcon {
+  const color = exacto ? '#059669' : '#0284c7';
+  const ring = exacto ? 'rgba(5,150,105,0.22)' : 'rgba(2,132,199,0.22)';
+  return L.divIcon({
+    className: 'nc-leaflet-pin',
+    html: `<div style="position:relative;width:30px;height:40px;display:flex;align-items:flex-start;justify-content:center;">
+      <svg width="30" height="40" viewBox="0 0 30 40" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <ellipse cx="15" cy="36" rx="7" ry="3" fill="${ring}"/>
+        <path d="M15 2C8.37258 2 3 7.37258 3 14C3 22.75 15 35 15 35C15 35 27 22.75 27 14C27 7.37258 21.6274 2 15 2Z" fill="${color}" stroke="#FFFFFF" stroke-width="2.5"/>
+        <circle cx="15" cy="14" r="5" fill="#FFFFFF"/>
+      </svg>
+    </div>`,
+    iconSize: [30, 40],
+    iconAnchor: [15, 36],
+  });
 }
 
 @Component({
@@ -57,9 +89,9 @@ export interface UbicacionMapaDialogResult {
       <div class="umd-body">
         <div class="umd-info">
           <div class="umd-addr-row">
-            <span class="umd-badge" [class.is-gps]="tieneCoords()">
-              <mat-icon aria-hidden="true">{{ tieneCoords() ? 'gps_fixed' : 'edit_location_alt' }}</mat-icon>
-              <span>{{ tieneCoords() ? 'GPS exacto' : 'Solo dirección escrita' }}</span>
+            <span class="umd-badge" [class.is-gps]="esExacto()" [class.is-approx]="esAproximado()">
+              <mat-icon aria-hidden="true">{{ badgeIcon() }}</mat-icon>
+              <span>{{ badgeLabel() }}</span>
             </span>
             <span class="umd-coords" *ngIf="tieneCoords()">{{ coordsTexto() }}</span>
           </div>
@@ -69,47 +101,45 @@ export interface UbicacionMapaDialogResult {
               {{ tieneCoords() ? 'Ubicación fijada por coordenadas GPS.' : 'Aún no hay dirección ni coordenadas registradas.' }}
             </p>
           </ng-template>
+          <small class="umd-hint" *ngIf="data.permitirActualizarGps && mostrarMapa()">
+            Arrastra el pin o toca el mapa para ajustar la ubicación exacta.
+          </small>
           <small class="umd-date" *ngIf="actualizadaAt()">
             Actualizada: {{ actualizadaAt() | date:'dd/MM/yyyy HH:mm' }}
           </small>
         </div>
 
-        <div class="umd-tabs" *ngIf="tieneCoords()" role="tablist" aria-label="Proveedor de mapa">
-          <button
-            type="button"
-            class="umd-tab"
-            role="tab"
-            [class.active]="proveedor() === 'google'"
-            [attr.aria-selected]="proveedor() === 'google'"
-            (click)="proveedor.set('google')">
-            Google Maps
-          </button>
-          <button
-            type="button"
-            class="umd-tab"
-            role="tab"
-            [class.active]="proveedor() === 'osm'"
-            [attr.aria-selected]="proveedor() === 'osm'"
-            (click)="proveedor.set('osm')">
-            OpenStreetMap
-          </button>
-        </div>
-
-        <div class="umd-map-box" *ngIf="iframeUrl() as safeUrl; else noMapTpl">
-          <iframe
-            [src]="safeUrl"
-            title="Mapa de ubicación del cliente"
-            loading="lazy"
-            referrerpolicy="no-referrer-when-downgrade"
-            allowfullscreen>
-          </iframe>
-        </div>
-        <ng-template #noMapTpl>
-          <div class="umd-empty">
-            <mat-icon aria-hidden="true">wrong_location</mat-icon>
-            <p>Captura la ubicación con el GPS del dispositivo para visualizar el mapa exacto.</p>
+        <div class="umd-map-shell">
+          <div
+            #mapHost
+            class="umd-map-box"
+            [class.is-hidden]="!mostrarMapa()"
+            aria-label="Mapa interactivo de ubicación del cliente">
           </div>
-        </ng-template>
+
+          <div class="umd-overlay" *ngIf="buscandoDireccion()">
+            <mat-spinner diameter="26"></mat-spinner>
+            <span>Buscando dirección en el mapa...</span>
+          </div>
+
+          <div class="umd-empty" *ngIf="!buscandoDireccion() && !mostrarMapa()">
+            <mat-icon aria-hidden="true">wrong_location</mat-icon>
+            <p *ngIf="direccionClean(); else sinNadaTpl">
+              No se pudo ubicar "{{ direccionClean() }}" automáticamente porque falta colonia o ciudad.
+            </p>
+            <ng-template #sinNadaTpl>
+              <p>Aún no hay coordenadas GPS para mostrar el mapa.</p>
+            </ng-template>
+            <button
+              *ngIf="data.permitirActualizarGps"
+              type="button"
+              class="umd-manual-btn"
+              (click)="abrirMapaManual()">
+              <mat-icon aria-hidden="true">add_location_alt</mat-icon>
+              <span>Fijar punto manualmente en el mapa</span>
+            </button>
+          </div>
+        </div>
 
         <div class="umd-status umd-status--ok" *ngIf="mensajeOk()" role="status">
           <mat-icon aria-hidden="true">check_circle</mat-icon>
@@ -122,6 +152,17 @@ export interface UbicacionMapaDialogResult {
         </div>
 
         <div class="umd-actions">
+          <button
+            *ngIf="data.permitirActualizarGps && pinAjustadoManual()"
+            type="button"
+            class="umd-btn umd-btn--save"
+            [disabled]="guardando() || capturando()"
+            (click)="guardarPinActual()">
+            <mat-spinner *ngIf="guardando()" diameter="16"></mat-spinner>
+            <mat-icon *ngIf="!guardando()" aria-hidden="true">save</mat-icon>
+            <span>{{ guardando() ? 'Guardando punto...' : 'Guardar punto fijado en el mapa' }}</span>
+          </button>
+
           <a
             *ngIf="urlRuta() as ruta"
             class="umd-btn umd-btn--primary"
@@ -162,7 +203,7 @@ export interface UbicacionMapaDialogResult {
                   ? 'Obteniendo señal GPS...'
                   : guardando()
                     ? 'Guardando ubicación...'
-                    : tieneCoords()
+                    : esExacto()
                       ? 'Actualizar ubicación actual (GPS)'
                       : 'Capturar ubicación actual (GPS)'
               }}
@@ -201,29 +242,36 @@ export interface UbicacionMapaDialogResult {
       font-size: 11px; font-weight: 700; background: #f1f5f9; color: #475569;
       mat-icon { font-size: 13px; width: 13px; height: 13px; }
       &.is-gps { background: #ecfdf5; color: #047857; border: 1px solid #a7f3d0; }
+      &.is-approx { background: #e0f2fe; color: #0369a1; border: 1px solid #7dd3fc; }
     }
     .umd-coords { font-family: var(--font-mono); font-size: 11px; color: #64748b; }
     .umd-dir { margin: 0; font-size: 13px; font-weight: 600; color: #0f172a; line-height: 1.35; }
     .umd-dir--muted { font-weight: 500; color: #64748b; }
+    .umd-hint { font-size: 11px; font-weight: 600; color: #0369a1; }
     .umd-date { font-size: 11px; color: #64748b; }
-    .umd-tabs {
-      display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 3px; border-radius: 10px; background: #f1f5f9;
-    }
-    .umd-tab {
-      height: 32px; border: 0; border-radius: 8px; background: transparent; color: #475569;
-      font-size: 12px; font-weight: 700; cursor: pointer;
-      &.active { background: #fff; color: #0284c7; box-shadow: 0 1px 4px rgba(15, 23, 42, .08); }
-    }
+    .umd-map-shell { position: relative; width: 100%; border-radius: 12px; overflow: hidden; }
     .umd-map-box {
-      width: 100%; height: 240px; border-radius: 12px; overflow: hidden; border: 1px solid #cbd5e1; background: #e2e8f0;
-      iframe { width: 100%; height: 100%; border: 0; display: block; }
+      width: 100%; height: 240px; border-radius: 12px; overflow: hidden;
+      border: 1px solid #cbd5e1; background: #e2e8f0; z-index: 1;
+      &.is-hidden { display: none; }
+    }
+    .umd-overlay {
+      height: 240px; border-radius: 12px; border: 1px solid #cbd5e1; background: #f8fafc;
+      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px;
+      font-size: 12.5px; font-weight: 600; color: #475569;
     }
     .umd-empty {
-      height: 140px; border-radius: 12px; border: 1.5px dashed #cbd5e1; background: #f8fafc;
+      min-height: 168px; border-radius: 12px; border: 1.5px dashed #cbd5e1; background: #f8fafc;
       display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px;
-      padding: 16px; text-align: center; color: #64748b; font-size: 12.5px;
+      padding: 16px; text-align: center; color: #475569; font-size: 12.5px;
       mat-icon { font-size: 28px; width: 28px; height: 28px; color: #94a3b8; }
-      p { margin: 0; }
+      p { margin: 0; line-height: 1.35; }
+    }
+    .umd-manual-btn {
+      margin-top: 2px; min-height: 36px; padding: 0 12px; border-radius: 9px;
+      border: 1px solid #7dd3fc; background: #e0f2fe; color: #0369a1;
+      font-size: 12px; font-weight: 700; display: inline-flex; align-items: center; gap: 5px; cursor: pointer;
+      mat-icon { font-size: 16px; width: 16px; height: 16px; }
     }
     .umd-status {
       display: flex; align-items: center; gap: 6px; padding: 8px 10px; border-radius: 10px; font-size: 12px; font-weight: 600;
@@ -240,38 +288,69 @@ export interface UbicacionMapaDialogResult {
       mat-icon { font-size: 18px; width: 18px; height: 18px; flex-shrink: 0; }
       &:disabled { opacity: .6; cursor: not-allowed; }
       &--primary { background: #196aff; color: #fff; }
+      &--save { background: #0284c7; color: #fff; }
       &--sec { background: #f8fafc; border-color: #cbd5e1; color: #334155; }
       &--gps { background: #ecfdf5; border-color: #10b981; color: #047857; }
     }
     @media (min-width: 600px) {
-      .umd-map-box { height: 280px; }
+      .umd-map-box, .umd-overlay { height: 280px; }
     }
   `],
 })
-export class UbicacionMapaDialogComponent {
+export class UbicacionMapaDialogComponent implements AfterViewInit, OnDestroy {
   readonly data = inject<UbicacionMapaDialogData>(MAT_DIALOG_DATA);
   private readonly dialogRef = inject(
     MatDialogRef<UbicacionMapaDialogComponent, UbicacionMapaDialogResult | undefined>
   );
-  private readonly sanitizer = inject(DomSanitizer);
+  private readonly api = inject(ApiClientService);
 
-  readonly lat = signal<number | null>(this.data.lat ?? null);
-  readonly lng = signal<number | null>(this.data.lng ?? null);
+  @ViewChild('mapHost') private mapHost?: ElementRef<HTMLDivElement>;
+
+  private map: L.Map | null = null;
+  private marker: L.Marker | null = null;
+  private resizeObserver: ResizeObserver | null = null;
+  private viewDestroyed = false;
+  private coordsActualizadas: UbicacionMapaDialogResult | undefined;
+
+  readonly lat = signal<number | null>(
+    coordenadasValidas(this.data.lat, this.data.lng) ? normalizarCoordenada(this.data.lat) : null
+  );
+  readonly lng = signal<number | null>(
+    coordenadasValidas(this.data.lat, this.data.lng) ? normalizarCoordenada(this.data.lng) : null
+  );
+  readonly esExacto = signal<boolean>(coordenadasValidas(this.data.lat, this.data.lng));
+  readonly esAproximado = signal<boolean>(false);
+  readonly modoManual = signal<boolean>(false);
+  readonly pinAjustadoManual = signal<boolean>(false);
+  readonly buscandoDireccion = signal<boolean>(false);
+
   readonly actualizadaAt = signal<string | null>(this.data.ubicacionActualizadaAt ?? null);
-  readonly proveedor = signal<'google' | 'osm'>('google');
   readonly capturando = signal(false);
   readonly guardando = signal(false);
   readonly copiado = signal(false);
   readonly mensajeOk = signal<string | null>(null);
   readonly mensajeErr = signal<string | null>(null);
 
-  private coordsActualizadas: UbicacionMapaDialogResult | undefined;
-
   readonly direccionClean = computed(() => (this.data.direccion || '').trim());
   readonly tieneCoords = computed(() => coordenadasValidas(this.lat(), this.lng()));
+  readonly mostrarMapa = computed(() => !this.buscandoDireccion() && (this.tieneCoords() || this.modoManual()));
   readonly coordsTexto = computed(() =>
     this.tieneCoords() ? formatearCoordenadas(this.lat()!, this.lng()!) : ''
   );
+
+  readonly badgeLabel = computed(() => {
+    if (this.esExacto()) return 'GPS exacto';
+    if (this.esAproximado()) return 'Ubicación aproximada por dirección';
+    if (this.pinAjustadoManual()) return 'Punto fijado en el mapa';
+    return 'Solo dirección escrita';
+  });
+
+  readonly badgeIcon = computed(() => {
+    if (this.esExacto()) return 'gps_fixed';
+    if (this.esAproximado()) return 'travel_explore';
+    if (this.pinAjustadoManual()) return 'push_pin';
+    return 'edit_location_alt';
+  });
 
   readonly urlPin = computed(() =>
     construirUrlGoogleMapsPin({
@@ -289,19 +368,210 @@ export class UbicacionMapaDialogComponent {
     })
   );
 
-  readonly iframeUrl = computed<SafeResourceUrl | null>(() => {
-    const prov = this.proveedor();
-    const raw =
-      prov === 'osm' && this.tieneCoords()
-        ? construirUrlMapaEmbedOsm(this.lat()!, this.lng()!)
-        : construirUrlMapaEmbedGoogle({
-            direccion: this.direccionClean(),
-            lat: this.lat(),
-            lng: this.lng(),
+  ngAfterViewInit(): void {
+    void this.inicializarFlujoMapa();
+  }
+
+  ngOnDestroy(): void {
+    this.viewDestroyed = true;
+    this.resizeObserver?.disconnect();
+    this.resizeObserver = null;
+    if (this.map) {
+      this.map.remove();
+      this.map = null;
+    }
+    this.marker = null;
+  }
+
+  private async inicializarFlujoMapa(): Promise<void> {
+    // Esperar a que termine la animación de apertura del diálogo para evitar recorte del mapa
+    await firstValueFrom(this.dialogRef.afterOpened()).catch(() => undefined);
+    if (this.viewDestroyed) return;
+
+    if (this.tieneCoords()) {
+      this.renderizarMapa(this.lat()!, this.lng()!, 17, this.esExacto());
+      return;
+    }
+
+    const dir = this.direccionClean();
+    if (!dir) return;
+
+    const coordsTexto = parsearCoordenadasDesdeTexto(dir);
+    if (coordsTexto) {
+      this.lat.set(coordsTexto.lat);
+      this.lng.set(coordsTexto.lng);
+      this.esAproximado.set(false);
+      this.esExacto.set(true);
+      this.renderizarMapa(coordsTexto.lat, coordsTexto.lng, 17, true);
+      return;
+    }
+
+    this.buscandoDireccion.set(true);
+    try {
+      const geo = await this.api.geocodificarDireccion(dir);
+      if (this.viewDestroyed) return;
+      if (geo.encontrado && coordenadasValidas(geo.lat, geo.lng)) {
+        const gLat = normalizarCoordenada(geo.lat)!;
+        const gLng = normalizarCoordenada(geo.lng)!;
+        this.lat.set(gLat);
+        this.lng.set(gLng);
+        this.esExacto.set(geo.aproximado === false);
+        this.esAproximado.set(geo.aproximado !== false);
+        this.buscandoDireccion.set(false);
+        this.renderizarMapa(gLat, gLng, 16, geo.aproximado === false);
+        return;
+      }
+    } finally {
+      if (!this.viewDestroyed) {
+        this.buscandoDireccion.set(false);
+      }
+    }
+  }
+
+  private renderizarMapa(lat: number, lng: number, zoom: number, exacto: boolean): void {
+    setTimeout(() => {
+      if (this.viewDestroyed) return;
+      const el = this.mapHost?.nativeElement;
+      if (!el) return;
+
+      if (!this.map) {
+        this.map = L.map(el, {
+          zoomControl: true,
+          attributionControl: true,
+        }).setView([lat, lng], zoom);
+
+        L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+          maxZoom: 19,
+          attribution: '&copy; OpenStreetMap',
+        }).addTo(this.map);
+
+        if (this.data.permitirActualizarGps) {
+          this.map.on('click', (ev: L.LeafletMouseEvent) => {
+            this.moverPinManual(ev.latlng.lat, ev.latlng.lng);
           });
-    if (!raw) return null;
-    return this.sanitizer.bypassSecurityTrustResourceUrl(raw);
-  });
+        }
+
+        if (typeof ResizeObserver !== 'undefined') {
+          this.resizeObserver = new ResizeObserver(() => {
+            this.map?.invalidateSize({ animate: false });
+          });
+          this.resizeObserver.observe(el);
+        }
+      } else {
+        this.map.setView([lat, lng], zoom);
+      }
+
+      this.actualizarMarcador(lat, lng, exacto);
+      setTimeout(() => {
+        if (!this.viewDestroyed) {
+          this.map?.invalidateSize({ animate: false });
+        }
+      }, 150);
+    }, 0);
+  }
+
+  private actualizarMarcador(lat: number, lng: number, exacto: boolean): void {
+    if (!this.map) return;
+    const icon = crearPinIcon(exacto);
+    if (!this.marker) {
+      this.marker = L.marker([lat, lng], {
+        draggable: Boolean(this.data.permitirActualizarGps),
+        icon,
+      }).addTo(this.map);
+
+      if (this.data.permitirActualizarGps) {
+        this.marker.on('dragend', () => {
+          const pos = this.marker?.getLatLng();
+          if (pos) {
+            this.moverPinManual(pos.lat, pos.lng);
+          }
+        });
+      }
+    } else {
+      this.marker.setLatLng([lat, lng]);
+      this.marker.setIcon(icon);
+    }
+  }
+
+  private moverPinManual(rawLat: number, rawLng: number): void {
+    const nLat = normalizarCoordenada(rawLat);
+    const nLng = normalizarCoordenada(rawLng);
+    if (nLat === null || nLng === null || !coordenadasValidas(nLat, nLng)) return;
+    this.lat.set(nLat);
+    this.lng.set(nLng);
+    this.esExacto.set(false);
+    this.esAproximado.set(false);
+    this.pinAjustadoManual.set(true);
+    this.mensajeOk.set(null);
+    this.mensajeErr.set(null);
+    this.actualizarMarcador(nLat, nLng, false);
+  }
+
+  abrirMapaManual(): void {
+    this.modoManual.set(true);
+    this.mensajeErr.set(null);
+    setTimeout(() => {
+      if (this.viewDestroyed) return;
+      const el = this.mapHost?.nativeElement;
+      if (!el) return;
+      if (!this.map) {
+        this.map = L.map(el, {
+          zoomControl: true,
+          attributionControl: true,
+        }).setView(MEXICO_CENTER, MEXICO_ZOOM);
+
+        L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+          maxZoom: 19,
+          attribution: '&copy; OpenStreetMap',
+        }).addTo(this.map);
+
+        this.map.on('click', (ev: L.LeafletMouseEvent) => {
+          this.moverPinManual(ev.latlng.lat, ev.latlng.lng);
+        });
+
+        if (typeof ResizeObserver !== 'undefined') {
+          this.resizeObserver = new ResizeObserver(() => {
+            this.map?.invalidateSize({ animate: false });
+          });
+          this.resizeObserver.observe(el);
+        }
+      }
+      setTimeout(() => {
+        if (!this.viewDestroyed) {
+          this.map?.invalidateSize({ animate: false });
+        }
+      }, 150);
+    }, 0);
+  }
+
+  async guardarPinActual(): Promise<void> {
+    if (!this.tieneCoords() || this.guardando()) return;
+    const coords: CoordenadasGps = {
+      lat: this.lat()!,
+      lng: this.lng()!,
+      precisionMetros: null,
+    };
+    this.mensajeErr.set(null);
+    this.mensajeOk.set(null);
+    this.guardando.set(true);
+    try {
+      if (this.data.onGuardarGps) {
+        await this.data.onGuardarGps(coords);
+      }
+      this.coordsActualizadas = { lat: coords.lat, lng: coords.lng, precisionMetros: null };
+      this.actualizadaAt.set(new Date().toISOString());
+      this.esExacto.set(true);
+      this.esAproximado.set(false);
+      this.pinAjustadoManual.set(false);
+      this.actualizarMarcador(coords.lat, coords.lng, true);
+      this.mensajeOk.set('Ubicación guardada correctamente.');
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'No se pudo guardar la ubicación.';
+      this.mensajeErr.set(msg);
+    } finally {
+      this.guardando.set(false);
+    }
+  }
 
   async copiarUbicacion(): Promise<void> {
     const partes = [this.direccionClean(), this.urlPin()].filter(Boolean);
@@ -325,12 +595,16 @@ export class UbicacionMapaDialogComponent {
       const coords = await obtenerUbicacionDispositivo();
       this.lat.set(coords.lat);
       this.lng.set(coords.lng);
+      this.esExacto.set(true);
+      this.esAproximado.set(false);
+      this.pinAjustadoManual.set(false);
       this.actualizadaAt.set(new Date().toISOString());
       this.coordsActualizadas = {
         lat: coords.lat,
         lng: coords.lng,
         precisionMetros: coords.precisionMetros,
       };
+      this.renderizarMapa(coords.lat, coords.lng, 17, true);
       this.capturando.set(false);
 
       if (this.data.onGuardarGps) {

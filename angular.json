@@ -33,11 +33,13 @@
               }
             ],
             "styles": [
+              "node_modules/leaflet/dist/leaflet.css",
               "src/styles.scss"
             ],
             "allowedCommonJsDependencies": [
               "qrcode",
-              "jsqr"
+              "jsqr",
+              "leaflet"
             ]
           },
           "configurations": {
@@ -96,6 +98,7 @@
               }
             ],
             "styles": [
+              "node_modules/leaflet/dist/leaflet.css",
               "src/styles.scss"
             ]
           }

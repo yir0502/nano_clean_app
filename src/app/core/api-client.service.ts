@@ -559,6 +559,28 @@ export class ApiClientService {
       });
   }
 
+  async geocodificarDireccion(q: string): Promise<{
+    encontrado: boolean;
+    lat?: number;
+    lng?: number;
+    etiqueta?: string;
+    aproximado?: boolean;
+  }> {
+    const clean = (q || '').trim();
+    if (clean.length < 3) return { encontrado: false };
+    try {
+      return await this.get<{
+        encontrado: boolean;
+        lat?: number;
+        lng?: number;
+        etiqueta?: string;
+        aproximado?: boolean;
+      }>('/clientes/geocodificar', { q: clean }, { silentError: true });
+    } catch {
+      return { encontrado: false };
+    }
+  }
+
   toggleExtraPedidoPublico<T = unknown>(
     orgId: string | null | undefined,
     folio: string,
