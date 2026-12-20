@@ -774,5 +774,21 @@ describe('PedidosListComponent', () => {
         guardar_ubicacion_cliente: true,
       });
     });
+
+    it('muestra barra de ubicacion con Mapa e Ir cuando el cliente tiene direccion aunque no tenga extra domicilio', async () => {
+      const pedidoMostrador = makePedido({
+        id: 'ped-mostrador-addr',
+        folio: 'LAV-7702',
+        estado: 'lavando',
+        cliente_direccion: '6 poniente 603, Chilapa',
+        extras_aplicados: [],
+      });
+      await setup({ response: makePage([pedidoMostrador], 1, { total: 1, en_proceso: 1, listos: 0 }) });
+      const host = getHost();
+      expect(host.querySelector('.delivery-pill')).toBeNull();
+      expect(queryReq(host, '.order-address').textContent).toContain('6 poniente 603, Chilapa');
+      expect(queryReq(host, 'button.loc-btn').textContent).toContain('Mapa');
+      expect(queryReq(host, 'a.loc-btn--go').textContent).toContain('Ir');
+    });
   });
 });

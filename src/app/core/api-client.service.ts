@@ -69,6 +69,7 @@ export class ApiClientService {
   private cacheSucursales = new Map<string, Sucursal[]>();
   private cacheServicios = new Map<string, ServicioCatalogo[]>();
   private cacheServiciosExtras = new Map<string, ServicioExtraCatalogo[]>();
+  private cacheUbicacionBase = new Map<string, { lat: number; lng: number } | null>();
 
   private toHttpParams(params?: Record<string, unknown>): HttpParams {
     let httpParams = new HttpParams();
@@ -557,6 +558,28 @@ export class ApiClientService {
         if (!r.ok) throw new Error(data.error || 'Error al canjear');
         return data;
       });
+  }
+
+  async getUbicacionBaseOrg(): Promise<{ lat: number; lng: number } | null> {
+    const orgId = this.auth.orgId ?? '';
+    if (orgId && this.cacheUbicacionBase.has(orgId)) {
+      return this.cacheUbicacionBase.get(orgId) ?? null;
+    }
+    try {
+      const res = await this.get<{ encontrado: boolean; lat?: number; lng?: number }>(
+        '/clientes/ubicacion-base',
+        undefined,
+        { silentError: true }
+      );
+      if (res?.encontrado && typeof res.lat === 'number' && typeof res.lng === 'number') {
+        const coords = { lat: res.lat, lng: res.lng };
+        if (orgId) this.cacheUbicacionBase.set(orgId, coords);
+        return coords;
+      }
+      return null;
+    } catch {
+      return null;
+    }
   }
 
   async geocodificarDireccion(q: string): Promise<{

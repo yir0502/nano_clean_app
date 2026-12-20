@@ -644,8 +644,10 @@ export class EntregaDialogComponent implements OnInit {
     const gps = this.gpsCapturado();
     if (!gps) return;
     this.dialog.open<UbicacionMapaDialogComponent, UbicacionMapaDialogData>(UbicacionMapaDialogComponent, {
-      width: '440px',
-      maxWidth: '96vw',
+      width: '420px',
+      maxWidth: '94vw',
+      maxHeight: '92dvh',
+      panelClass: 'ubicacion-mapa-panel',
       data: {
         titulo: this.data.nombreCliente,
         subtitulo: this.data.folio,

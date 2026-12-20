@@ -269,13 +269,10 @@ export class PedidosListComponent implements OnInit, OnDestroy {
       const isPaid = saldoPendiente === 0 && montoTotal > 0;
       const dirPedido = (pedido.direccion_entrega ?? '').trim();
       const extras = Array.isArray(pedido.extras_aplicados) ? pedido.extras_aplicados : [];
-      const tieneDomicilio =
-        dirPedido.length > 0 ||
-        extras.some(
-          (ex) => Boolean(ex.requiere_direccion) || /domicilio|recolecci/i.test(ex.nombre ?? '')
-        );
-      const direccionEntrega =
-        dirPedido || (tieneDomicilio ? (pedido.cliente_direccion ?? '').trim() : '');
+      const tieneDomicilio = extras.some(
+        (ex) => Boolean(ex.requiere_direccion) || /domicilio|recolecci/i.test(ex.nombre ?? '')
+      );
+      const direccionEntrega = dirPedido || (pedido.cliente_direccion ?? '').trim();
       const ubicacionLat =
         pedido.entrega_lat != null ? pedido.entrega_lat : (pedido.cliente_lat ?? null);
       const ubicacionLng =
@@ -284,7 +281,7 @@ export class PedidosListComponent implements OnInit, OnDestroy {
       const mostrarUbicacion =
         tieneDomicilio ||
         direccionEntrega.length > 0 ||
-        coordenadasValidas(pedido.entrega_lat, pedido.entrega_lng);
+        tieneGps;
       const googleMapsRutaUrl = mostrarUbicacion
         ? construirUrlGoogleMapsRuta({
             direccion: direccionEntrega,
@@ -745,8 +742,10 @@ export class PedidosListComponent implements OnInit, OnDestroy {
     this.dialog.open<UbicacionMapaDialogComponent, UbicacionMapaDialogData>(
       UbicacionMapaDialogComponent,
       {
-        width: '440px',
-        maxWidth: '96vw',
+        width: '420px',
+        maxWidth: '94vw',
+        maxHeight: '92dvh',
+        panelClass: 'ubicacion-mapa-panel',
         data: {
           titulo: pedido.cliente_nombre || 'Cliente',
           subtitulo: `Pedido ${pedido.folio}`,
@@ -924,11 +923,9 @@ export class PedidosListComponent implements OnInit, OnDestroy {
     const saldoPendiente = this.toFiniteNumber(pedido.saldo_pendiente);
     const dirPedido = (pedido.direccion_entrega ?? '').trim();
     const extras = Array.isArray(pedido.extras_aplicados) ? pedido.extras_aplicados : [];
-    const esDomicilio =
-      dirPedido.length > 0 ||
-      extras.some(
-        (ex) => Boolean(ex.requiere_direccion) || /domicilio|recolecci/i.test(ex.nombre ?? '')
-      );
+    const esDomicilio = extras.some(
+      (ex) => Boolean(ex.requiere_direccion) || /domicilio|recolecci/i.test(ex.nombre ?? '')
+    );
     let gpsGuardado = false;
 
     if (nuevoEstado === 'entregado' && (saldoPendiente > 0 || esDomicilio)) {

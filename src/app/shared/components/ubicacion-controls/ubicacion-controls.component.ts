@@ -7,7 +7,6 @@ import { firstValueFrom } from 'rxjs';
 import {
   construirUrlGoogleMapsPin,
   coordenadasValidas,
-  formatearCoordenadas,
   obtenerUbicacionDispositivo,
   parsearCoordenadasDesdeTexto,
   tieneUbicacion,
@@ -34,8 +33,10 @@ export interface UbicacionCoordsEvent {
       <div class="uc-chip-row" *ngIf="tieneCoords()">
         <span class="uc-gps-chip">
           <mat-icon aria-hidden="true">gps_fixed</mat-icon>
-          <span>GPS exacto · {{ coordsTexto() }}</span>
-          <small *ngIf="ultimaPrecision() !== null">(±{{ ultimaPrecision() }} m)</small>
+          <span class="uc-chip-txt">
+            GPS · {{ coordsCortas() }}
+            <small *ngIf="ultimaPrecision() !== null">(±{{ ultimaPrecision() }} m)</small>
+          </span>
           <button type="button" class="uc-chip-rm" (click)="limpiarCoords()" aria-label="Quitar coordenadas GPS">×</button>
         </span>
       </div>
@@ -48,7 +49,15 @@ export interface UbicacionCoordsEvent {
           (click)="capturarGps()">
           <mat-spinner *ngIf="capturando()" diameter="14"></mat-spinner>
           <mat-icon *ngIf="!capturando()" aria-hidden="true">my_location</mat-icon>
-          <span>{{ capturando() ? 'Ubicando...' : 'Usar mi GPS' }}</span>
+          <span>{{ capturando() ? 'Ubicando...' : 'Mi GPS' }}</span>
+        </button>
+
+        <button
+          type="button"
+          class="uc-btn uc-btn--map"
+          (click)="abrirMapa()">
+          <mat-icon aria-hidden="true">{{ hayUbicacion() ? 'map' : 'add_location_alt' }}</mat-icon>
+          <span>{{ hayUbicacion() ? 'Ver mapa' : 'Fijar en mapa' }}</span>
         </button>
 
         <button
@@ -58,16 +67,7 @@ export interface UbicacionCoordsEvent {
           [class.active]="mostrarInputEnlace()"
           (click)="toggleInputEnlace()">
           <mat-icon aria-hidden="true">add_link</mat-icon>
-          <span>Pegar enlace Maps</span>
-        </button>
-
-        <button
-          *ngIf="hayUbicacion()"
-          type="button"
-          class="uc-btn"
-          (click)="abrirMapa()">
-          <mat-icon aria-hidden="true">map</mat-icon>
-          <span>Ver mapa</span>
+          <span>Pegar link</span>
         </button>
 
         <a
@@ -88,7 +88,7 @@ export interface UbicacionCoordsEvent {
           [value]="enlaceDraft()"
           (input)="onEnlaceInput($event)"
           (keydown.enter)="$event.preventDefault(); aplicarEnlace()"
-          placeholder="Pega enlace de Google Maps o coordenadas (ej. 17.5512, -99.5012)" />
+          placeholder="Pega enlace de Google Maps o lat, lng" />
         <button type="button" class="uc-paste-ok" (click)="aplicarEnlace()">Detectar</button>
       </div>
 
@@ -102,32 +102,37 @@ export interface UbicacionCoordsEvent {
     .uc-wrap { display: grid; gap: 6px; margin-top: 2px; }
     .uc-chip-row { display: flex; flex-wrap: wrap; gap: 6px; }
     .uc-gps-chip {
-      display: inline-flex; align-items: center; gap: 5px; padding: 4px 8px; border-radius: 99px;
+      display: inline-flex; align-items: center; gap: 5px; max-width: 100%;
+      padding: 4px 8px; border-radius: 99px;
       background: #ecfdf5; border: 1px solid #a7f3d0; color: #047857;
-      font-size: 11.5px; font-weight: 700; font-family: var(--font-mono);
+      font-size: 11px; font-weight: 700; font-family: var(--font-mono);
       mat-icon { font-size: 14px; width: 14px; height: 14px; flex-shrink: 0; }
       small { font-family: var(--font-ui); font-weight: 600; opacity: .85; }
     }
+    .uc-chip-txt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
     .uc-chip-rm {
       border: 0; background: none; color: #047857; font-size: 15px; line-height: 1;
-      padding: 0 2px; cursor: pointer; font-weight: 800;
+      padding: 0 2px; cursor: pointer; font-weight: 800; flex-shrink: 0;
     }
-    .uc-btns { display: flex; flex-wrap: wrap; gap: 6px; }
+    .uc-btns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
     .uc-btn {
-      display: inline-flex; align-items: center; gap: 5px; min-height: 36px; padding: 0 11px;
+      display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+      min-height: 36px; min-width: 0; padding: 0 9px;
       border-radius: 9px; border: 1px solid #cbd5e1; background: #f8fafc; color: #334155;
       font-size: 12px; font-weight: 700; text-decoration: none; cursor: pointer;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
       mat-icon { font-size: 16px; width: 16px; height: 16px; flex-shrink: 0; }
       &:hover { background: #fff; border-color: #94a3b8; }
       &:disabled { opacity: .6; cursor: not-allowed; }
       &.active { border-color: #0284c7; background: #f0f9ff; color: #0284c7; }
       &--gps { border-color: #86efac; background: #f0fdf4; color: #047857; }
-      &--link { border-color: #bae6fd; background: #f0f9ff; color: #0369a1; }
+      &--map { border-color: #bae6fd; background: #f0f9ff; color: #0369a1; }
+      &--link { border-color: #bfdbfe; background: #eff6ff; color: #1d4ed8; }
     }
     .uc-paste-row { display: flex; gap: 6px; flex-wrap: wrap; }
     .uc-paste-inp {
-      flex: 1; min-width: 180px; height: 36px; padding: 0 10px; border-radius: 9px;
-      border: 1px solid #94a3b8; font-size: 12.5px; color: #0f172a; outline: 0;
+      flex: 1; min-width: 150px; height: 36px; padding: 0 10px; border-radius: 9px;
+      border: 1px solid #94a3b8; font-size: 12px; color: #0f172a; outline: 0;
       &:focus { border-color: #0284c7; box-shadow: 0 0 0 2px rgba(2, 132, 199, .15); }
     }
     .uc-paste-ok {
@@ -137,7 +142,10 @@ export interface UbicacionCoordsEvent {
     .uc-msg { font-size: 11.5px; font-weight: 600; }
     .uc-msg--err { color: #b91c1c; }
     .uc-msg--ok { color: #047857; }
-    .is-compact .uc-btn { min-height: 32px; padding: 0 9px; font-size: 11.5px; }
+    @media (min-width: 480px) {
+      .uc-btns { display: flex; flex-wrap: wrap; }
+      .uc-btn { justify-content: flex-start; }
+    }
   `],
 })
 export class UbicacionControlsComponent {
@@ -160,8 +168,8 @@ export class UbicacionControlsComponent {
   readonly okMsg = signal<string | null>(null);
 
   readonly tieneCoords = computed(() => coordenadasValidas(this.lat(), this.lng()));
-  readonly coordsTexto = computed(() =>
-    this.tieneCoords() ? formatearCoordenadas(this.lat()!, this.lng()!) : ''
+  readonly coordsCortas = computed(() =>
+    this.tieneCoords() ? `${this.lat()!.toFixed(4)}, ${this.lng()!.toFixed(4)}` : ''
   );
   readonly hayUbicacion = computed(() =>
     tieneUbicacion({ direccion: this.direccion(), lat: this.lat(), lng: this.lng() })
@@ -232,14 +240,17 @@ export class UbicacionControlsComponent {
       UbicacionMapaDialogData,
       UbicacionMapaDialogResult | undefined
     >(UbicacionMapaDialogComponent, {
-      width: '440px',
-      maxWidth: '96vw',
+      width: '420px',
+      maxWidth: '94vw',
+      maxHeight: '92dvh',
+      panelClass: 'ubicacion-mapa-panel',
       data: {
         titulo: this.titulo(),
         direccion: this.direccion(),
         lat: this.lat(),
         lng: this.lng(),
         permitirActualizarGps: true,
+        abrirMapaDirecto: true,
       },
     });
     const res = await firstValueFrom(ref.afterClosed());

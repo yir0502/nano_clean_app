@@ -248,6 +248,7 @@ export class PedidoFormComponent implements OnInit, OnDestroy {
   private teniaExtrasIniciales = false;
   private teniaDireccionInicial = false;
   private teniaCoordsIniciales = false;
+  private clientePrevioId: string | null = null;
 
   estadoActual = signal<Pedido['estado']>('recibido');
   sucursalSeleccionada = signal<string>('');
@@ -1094,6 +1095,8 @@ export class PedidoFormComponent implements OnInit, OnDestroy {
   }
 
   selectCliente(cliente: Cliente): void {
+    const cambioCliente = this.clientePrevioId !== null && this.clientePrevioId !== cliente.id;
+    this.clientePrevioId = cliente.id;
     this.selectedCliente.set(cliente);
     this.form.patchValue({
       cliente_nombre: cliente.nombre,
@@ -1102,28 +1105,36 @@ export class PedidoFormComponent implements OnInit, OnDestroy {
     });
     this.form.controls.cliente_nombre.disable();
     this.form.controls.cliente_telefono.disable();
-    if (
-      this.tieneExtraDomicilio() &&
-      !this.form.controls.direccion_entrega.value.trim() &&
-      cliente.direccion?.trim()
-    ) {
-      this.form.patchValue({ direccion_entrega: cliente.direccion.trim() });
+
+    const dirCliente = (cliente.direccion || '').trim();
+    if (!this.form.controls.direccion_entrega.value.trim() || cambioCliente) {
+      this.form.patchValue({ direccion_entrega: dirCliente });
     }
     if (
-      this.tieneExtraDomicilio() &&
-      !coordenadasValidas(this.entregaLat(), this.entregaLng()) &&
-      coordenadasValidas(cliente.latitud, cliente.longitud)
+      !coordenadasValidas(this.entregaLat(), this.entregaLng()) ||
+      cambioCliente
     ) {
-      this.entregaLat.set(cliente.latitud!);
-      this.entregaLng.set(cliente.longitud!);
+      if (coordenadasValidas(cliente.latitud, cliente.longitud)) {
+        this.entregaLat.set(cliente.latitud!);
+        this.entregaLng.set(cliente.longitud!);
+      } else if (cambioCliente) {
+        this.entregaLat.set(null);
+        this.entregaLng.set(null);
+      }
     }
     this.formInvalid.set(this.form.invalid);
   }
 
   clearCliente(): void {
     this.selectedCliente.set(null);
+    this.clientePrevioId = null;
     this.clientesFiltrados.set([]);
     this.form.patchValue({ cliente_nombre: '', cliente_telefono: '', cliente_id: '' });
+    if (!this.isEdit()) {
+      this.form.patchValue({ direccion_entrega: '' });
+      this.entregaLat.set(null);
+      this.entregaLng.set(null);
+    }
     this.form.controls.cliente_nombre.enable();
     this.form.controls.cliente_telefono.enable();
     this.formInvalid.set(this.form.invalid);
@@ -1302,14 +1313,6 @@ export class PedidoFormComponent implements OnInit, OnDestroy {
     if (existente) {
       const nuevos = actuales.filter((e) => e.id !== extra.id);
       this.aplicarCambioExtras(actuales, nuevos);
-      if (
-        (existente.requiere_direccion || extra.requiere_direccion || /domicilio|recolecci/i.test(existente.nombre)) &&
-        !this.tieneExtraDomicilio()
-      ) {
-        this.form.patchValue({ direccion_entrega: '' });
-        this.entregaLat.set(null);
-        this.entregaLng.set(null);
-      }
       return;
     }
 
@@ -1365,14 +1368,6 @@ export class PedidoFormComponent implements OnInit, OnDestroy {
       actuales,
       actuales.filter((e) => e.id !== extraId)
     );
-    if (
-      (existente.requiere_direccion || /domicilio|recolecci/i.test(existente.nombre)) &&
-      !this.tieneExtraDomicilio()
-    ) {
-      this.form.patchValue({ direccion_entrega: '' });
-      this.entregaLat.set(null);
-      this.entregaLng.set(null);
-    }
   }
 
   seleccionarCategoriaIngreso(id: string): void {
@@ -1400,26 +1395,17 @@ export class PedidoFormComponent implements OnInit, OnDestroy {
 
       const kilosInicial = Number(pedido.kilos_base) || 0;
       const extrasInicial = Array.isArray(pedido.extras_aplicados) ? pedido.extras_aplicados : [];
-      const dirInicial = (pedido.direccion_entrega || '').trim();
-      const tieneDomInicial =
-        dirInicial.length > 0 ||
-        extrasInicial.some(
-          (ex) => Boolean(ex.requiere_direccion) || /domicilio|recolecci/i.test(ex.nombre || '')
-        );
+      const dirInicial = (pedido.direccion_entrega || pedido.cliente_direccion || '').trim();
       const latInicial =
-        pedido.entrega_lat != null
-          ? pedido.entrega_lat
-          : (tieneDomInicial ? (pedido.cliente_lat ?? null) : null);
+        pedido.entrega_lat != null ? pedido.entrega_lat : (pedido.cliente_lat ?? null);
       const lngInicial =
-        pedido.entrega_lng != null
-          ? pedido.entrega_lng
-          : (tieneDomInicial ? (pedido.cliente_lng ?? null) : null);
+        pedido.entrega_lng != null ? pedido.entrega_lng : (pedido.cliente_lng ?? null);
       this.kilosBaseInicial.set(kilosInicial);
       this.extrasAplicados.set(extrasInicial);
       this.entregaLat.set(latInicial);
       this.entregaLng.set(lngInicial);
       this.teniaExtrasIniciales = extrasInicial.length > 0;
-      this.teniaDireccionInicial = dirInicial.length > 0;
+      this.teniaDireccionInicial = (pedido.direccion_entrega || '').trim().length > 0;
       this.teniaCoordsIniciales = coordenadasValidas(pedido.entrega_lat, pedido.entrega_lng);
 
       const evidencias = await this.api.listEvidencias(id);
@@ -1454,9 +1440,22 @@ export class PedidoFormComponent implements OnInit, OnDestroy {
         };
         try {
           const clienteReal = await this.api.getCliente(pedido.cliente_id);
-          this.selectedCliente.set(clienteReal ?? fallbackCliente);
+          const resolved = clienteReal ?? fallbackCliente;
+          this.selectedCliente.set(resolved);
+          this.clientePrevioId = resolved.id;
+          if (!this.form.controls.direccion_entrega.value.trim() && resolved.direccion?.trim()) {
+            this.form.patchValue({ direccion_entrega: resolved.direccion.trim() }, { emitEvent: false });
+          }
+          if (
+            !coordenadasValidas(this.entregaLat(), this.entregaLng()) &&
+            coordenadasValidas(resolved.latitud, resolved.longitud)
+          ) {
+            this.entregaLat.set(resolved.latitud!);
+            this.entregaLng.set(resolved.longitud!);
+          }
         } catch {
           this.selectedCliente.set(fallbackCliente);
+          this.clientePrevioId = fallbackCliente.id;
         }
 
         this.form.controls.cliente_nombre.disable({ emitEvent: false });
@@ -1582,6 +1581,10 @@ export class PedidoFormComponent implements OnInit, OnDestroy {
 
     try {
       let clientId = v.cliente_id;
+      const direccionClean = (v.direccion_entrega || '').trim();
+      const latGuardar = this.entregaLat();
+      const lngGuardar = this.entregaLng();
+      const tieneCoordsGuardar = coordenadasValidas(latGuardar, lngGuardar);
 
       if (!clientId) {
         const nuevoCliente = await this.api.createCliente({
@@ -1589,8 +1592,30 @@ export class PedidoFormComponent implements OnInit, OnDestroy {
           telefono: v.cliente_telefono || '',
           permite_whatsapp: true,
           apto_promociones: false,
+          ...(direccionClean.length > 0 ? { direccion: direccionClean } : {}),
+          ...(tieneCoordsGuardar ? { latitud: latGuardar, longitud: lngGuardar } : {}),
         });
         clientId = nuevoCliente.id;
+      } else {
+        const cliActual = this.selectedCliente();
+        const dirCambio =
+          direccionClean.length > 0 && direccionClean !== (cliActual?.direccion || '').trim();
+        const coordsCambiaron =
+          tieneCoordsGuardar &&
+          (latGuardar !== (cliActual?.latitud ?? null) || lngGuardar !== (cliActual?.longitud ?? null));
+        if (dirCambio || coordsCambiaron) {
+          const cliPatch: Partial<Cliente> = {};
+          if (dirCambio) cliPatch.direccion = direccionClean;
+          if (coordsCambiaron) {
+            cliPatch.latitud = latGuardar;
+            cliPatch.longitud = lngGuardar;
+          }
+          try {
+            await this.api.updateCliente(clientId, cliPatch);
+          } catch {
+            // No bloquear guardado del pedido si falla sincronizacion opcional de ubicacion del cliente
+          }
+        }
       }
 
       // Envia fecha local YYYY-MM-DD sin pasar por toISOString para evitar desfase UTC
@@ -1602,10 +1627,6 @@ export class PedidoFormComponent implements OnInit, OnDestroy {
       const currentPedidoId = this.pedidoId();
       const kilosGuardar = this.kilosEfectivosPedido();
       const extrasGuardar = this.extrasAplicados();
-      const direccionClean = (v.direccion_entrega || '').trim();
-      const latGuardar = this.entregaLat();
-      const lngGuardar = this.entregaLng();
-      const tieneCoordsGuardar = coordenadasValidas(latGuardar, lngGuardar);
 
       if (this.isEdit() && currentPedidoId) {
         const updatePayload: PedidoUpdatePayload = {

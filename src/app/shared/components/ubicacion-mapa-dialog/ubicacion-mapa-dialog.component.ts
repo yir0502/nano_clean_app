@@ -35,6 +35,7 @@ export interface UbicacionMapaDialogData {
   lng?: number | null;
   ubicacionActualizadaAt?: string | null;
   permitirActualizarGps?: boolean;
+  abrirMapaDirecto?: boolean;
   onGuardarGps?: (coords: CoordenadasGps) => Promise<void>;
 }
 
@@ -46,21 +47,22 @@ export interface UbicacionMapaDialogResult {
 
 const MEXICO_CENTER: [number, number] = [23.6345, -102.5528];
 const MEXICO_ZOOM = 5;
+const ORG_BASE_ZOOM = 14;
 
 function crearPinIcon(exacto: boolean): L.DivIcon {
   const color = exacto ? '#059669' : '#0284c7';
-  const ring = exacto ? 'rgba(5,150,105,0.22)' : 'rgba(2,132,199,0.22)';
+  const ring = exacto ? 'rgba(5,150,105,0.32)' : 'rgba(2,132,199,0.32)';
   return L.divIcon({
     className: 'nc-leaflet-pin',
-    html: `<div style="position:relative;width:30px;height:40px;display:flex;align-items:flex-start;justify-content:center;">
-      <svg width="30" height="40" viewBox="0 0 30 40" fill="none" xmlns="http://www.w3.org/2000/svg">
-        <ellipse cx="15" cy="36" rx="7" ry="3" fill="${ring}"/>
-        <path d="M15 2C8.37258 2 3 7.37258 3 14C3 22.75 15 35 15 35C15 35 27 22.75 27 14C27 7.37258 21.6274 2 15 2Z" fill="${color}" stroke="#FFFFFF" stroke-width="2.5"/>
-        <circle cx="15" cy="14" r="5" fill="#FFFFFF"/>
+    html: `<div style="position:relative;width:32px;height:42px;display:flex;align-items:flex-start;justify-content:center;filter:drop-shadow(0 3px 5px rgba(15,23,42,0.42));">
+      <svg width="32" height="42" viewBox="0 0 32 42" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <ellipse cx="16" cy="38" rx="7.5" ry="3.2" fill="${ring}"/>
+        <path d="M16 2C8.8203 2 3 7.8203 3 15C3 24.1 16 37 16 37C16 37 29 24.1 29 15C29 7.8203 23.1797 2 16 2Z" fill="${color}" stroke="#FFFFFF" stroke-width="2.6"/>
+        <circle cx="16" cy="15" r="5.2" fill="#FFFFFF"/>
       </svg>
     </div>`,
-    iconSize: [30, 40],
-    iconAnchor: [15, 36],
+    iconSize: [32, 42],
+    iconAnchor: [16, 38],
   });
 }
 
@@ -98,14 +100,11 @@ function crearPinIcon(exacto: boolean): L.DivIcon {
           <p class="umd-dir" *ngIf="direccionClean(); else sinDirTpl">{{ direccionClean() }}</p>
           <ng-template #sinDirTpl>
             <p class="umd-dir umd-dir--muted">
-              {{ tieneCoords() ? 'Ubicación fijada por coordenadas GPS.' : 'Aún no hay dirección ni coordenadas registradas.' }}
+              {{ tieneCoords() ? 'Ubicación fijada por coordenadas.' : 'Sin dirección escrita todavía.' }}
             </p>
           </ng-template>
-          <small class="umd-hint" *ngIf="data.permitirActualizarGps && mostrarMapa()">
-            Arrastra el pin o toca el mapa para ajustar la ubicación exacta.
-          </small>
           <small class="umd-date" *ngIf="actualizadaAt()">
-            Actualizada: {{ actualizadaAt() | date:'dd/MM/yyyy HH:mm' }}
+            Act.: {{ actualizadaAt() | date:'dd/MM/yyyy HH:mm' }}
           </small>
         </div>
 
@@ -117,15 +116,32 @@ function crearPinIcon(exacto: boolean): L.DivIcon {
             aria-label="Mapa interactivo de ubicación del cliente">
           </div>
 
+          <button
+            *ngIf="mostrarMapa() && tieneCoords()"
+            type="button"
+            class="umd-center-fab"
+            (click)="centrarEnPin()"
+            aria-label="Centrar mapa en el pin">
+            <mat-icon aria-hidden="true">center_focus_strong</mat-icon>
+            <span>Centrar</span>
+          </button>
+
+          <div
+            *ngIf="mostrarMapa() && data.permitirActualizarGps"
+            class="umd-map-pill"
+            aria-hidden="true">
+            Toca el mapa o arrastra el pin
+          </div>
+
           <div class="umd-overlay" *ngIf="buscandoDireccion()">
-            <mat-spinner diameter="26"></mat-spinner>
+            <mat-spinner diameter="24"></mat-spinner>
             <span>Buscando dirección en el mapa...</span>
           </div>
 
           <div class="umd-empty" *ngIf="!buscandoDireccion() && !mostrarMapa()">
             <mat-icon aria-hidden="true">wrong_location</mat-icon>
             <p *ngIf="direccionClean(); else sinNadaTpl">
-              No se pudo ubicar "{{ direccionClean() }}" automáticamente porque falta colonia o ciudad.
+              No se pudo ubicar "{{ direccionClean() }}" automáticamente. Agrega colonia o ciudad.
             </p>
             <ng-template #sinNadaTpl>
               <p>Aún no hay coordenadas GPS para mostrar el mapa.</p>
@@ -136,7 +152,7 @@ function crearPinIcon(exacto: boolean): L.DivIcon {
               class="umd-manual-btn"
               (click)="abrirMapaManual()">
               <mat-icon aria-hidden="true">add_location_alt</mat-icon>
-              <span>Fijar punto manualmente en el mapa</span>
+              <span>Fijar punto manualmente</span>
             </button>
           </div>
         </div>
@@ -158,9 +174,9 @@ function crearPinIcon(exacto: boolean): L.DivIcon {
             class="umd-btn umd-btn--save"
             [disabled]="guardando() || capturando()"
             (click)="guardarPinActual()">
-            <mat-spinner *ngIf="guardando()" diameter="16"></mat-spinner>
+            <mat-spinner *ngIf="guardando()" diameter="15"></mat-spinner>
             <mat-icon *ngIf="!guardando()" aria-hidden="true">save</mat-icon>
-            <span>{{ guardando() ? 'Guardando punto...' : 'Guardar punto fijado en el mapa' }}</span>
+            <span>{{ guardando() ? 'Guardando...' : 'Guardar punto en el mapa' }}</span>
           </button>
 
           <a
@@ -175,17 +191,17 @@ function crearPinIcon(exacto: boolean): L.DivIcon {
 
           <div class="umd-row-2" *ngIf="urlPin() as pin">
             <a
-              class="umd-btn umd-btn--sec"
+              class="umd-btn umd-btn--sec umd-btn--sm"
               [href]="pin"
               target="_blank"
               rel="noopener noreferrer">
               <mat-icon aria-hidden="true">open_in_new</mat-icon>
-              <span>Abrir en Maps</span>
+              <span>Abrir Maps</span>
             </a>
 
-            <button type="button" class="umd-btn umd-btn--sec" (click)="copiarUbicacion()">
+            <button type="button" class="umd-btn umd-btn--sec umd-btn--sm" (click)="copiarUbicacion()">
               <mat-icon aria-hidden="true">{{ copiado() ? 'check' : 'content_copy' }}</mat-icon>
-              <span>{{ copiado() ? 'Copiado' : 'Copiar ubicación' }}</span>
+              <span>{{ copiado() ? 'Copiado' : 'Copiar' }}</span>
             </button>
           </div>
 
@@ -195,17 +211,17 @@ function crearPinIcon(exacto: boolean): L.DivIcon {
             class="umd-btn umd-btn--gps"
             [disabled]="capturando() || guardando()"
             (click)="capturarYGuardarGps()">
-            <mat-spinner *ngIf="capturando() || guardando()" diameter="16"></mat-spinner>
+            <mat-spinner *ngIf="capturando() || guardando()" diameter="15"></mat-spinner>
             <mat-icon *ngIf="!capturando() && !guardando()" aria-hidden="true">my_location</mat-icon>
             <span>
               {{
                 capturando()
-                  ? 'Obteniendo señal GPS...'
+                  ? 'Obteniendo GPS...'
                   : guardando()
-                    ? 'Guardando ubicación...'
+                    ? 'Guardando...'
                     : esExacto()
-                      ? 'Actualizar ubicación actual (GPS)'
-                      : 'Capturar ubicación actual (GPS)'
+                      ? 'Actualizar mi GPS'
+                      : 'Usar mi GPS actual'
               }}
             </span>
           </button>
@@ -216,84 +232,102 @@ function crearPinIcon(exacto: boolean): L.DivIcon {
   styles: [`
     :host { display: block; font-family: var(--font-ui); }
     * { box-sizing: border-box; }
-    .umd-wrap { padding: 16px; background: #fff; border-radius: 16px; display: grid; gap: 12px; max-width: 100%; }
-    .umd-hd { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-    .umd-lead { display: flex; align-items: center; gap: 10px; min-width: 0; }
+    .umd-wrap {
+      padding: 12px; background: #fff; border-radius: 16px; display: grid; gap: 8px;
+      max-width: 100%; max-height: 92dvh; overflow-y: auto; -webkit-overflow-scrolling: touch;
+    }
+    .umd-hd { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .umd-lead { display: flex; align-items: center; gap: 8px; min-width: 0; }
     .umd-ico {
-      width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; flex-shrink: 0;
+      width: 32px; height: 32px; border-radius: 9px; display: grid; place-items: center; flex-shrink: 0;
       background: #e0f2fe; color: #0284c7;
-      mat-icon { font-size: 20px; width: 20px; height: 20px; }
+      mat-icon { font-size: 18px; width: 18px; height: 18px; }
     }
     .umd-titles { min-width: 0; }
-    .umd-titles h2 { margin: 0; font-size: 1rem; font-weight: 800; color: #0f172a; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .umd-titles p { margin: 2px 0 0; font-size: 12px; color: #64748b; }
+    .umd-titles h2 { margin: 0; font-size: 0.95rem; font-weight: 800; color: #0f172a; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .umd-titles p { margin: 1px 0 0; font-size: 11.5px; color: #64748b; }
     .umd-close {
-      width: 34px; height: 34px; border-radius: 10px; border: 1px solid #cbd5e1; background: #f8fafc;
+      width: 32px; height: 32px; border-radius: 9px; border: 1px solid #cbd5e1; background: #f8fafc;
       color: #475569; display: grid; place-items: center; cursor: pointer; flex-shrink: 0;
       mat-icon { font-size: 18px; width: 18px; height: 18px; }
     }
-    .umd-body { display: grid; gap: 10px; }
+    .umd-body { display: grid; gap: 8px; }
     .umd-info {
-      padding: 10px 12px; border-radius: 12px; background: #f8fafc; border: 1px solid #e2e8f0; display: grid; gap: 4px;
+      padding: 8px 10px; border-radius: 11px; background: #f8fafc; border: 1px solid #e2e8f0; display: grid; gap: 3px;
     }
-    .umd-addr-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+    .umd-addr-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 8px; }
     .umd-badge {
-      display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 99px;
-      font-size: 11px; font-weight: 700; background: #f1f5f9; color: #475569;
+      display: inline-flex; align-items: center; gap: 3px; padding: 2px 7px; border-radius: 99px;
+      font-size: 10.5px; font-weight: 700; background: #f1f5f9; color: #475569; white-space: nowrap;
       mat-icon { font-size: 13px; width: 13px; height: 13px; }
       &.is-gps { background: #ecfdf5; color: #047857; border: 1px solid #a7f3d0; }
       &.is-approx { background: #e0f2fe; color: #0369a1; border: 1px solid #7dd3fc; }
     }
-    .umd-coords { font-family: var(--font-mono); font-size: 11px; color: #64748b; }
-    .umd-dir { margin: 0; font-size: 13px; font-weight: 600; color: #0f172a; line-height: 1.35; }
+    .umd-coords { font-family: var(--font-mono); font-size: 10.5px; color: #64748b; }
+    .umd-dir {
+      margin: 0; font-size: 12.5px; font-weight: 600; color: #0f172a; line-height: 1.3;
+      display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+    }
     .umd-dir--muted { font-weight: 500; color: #64748b; }
-    .umd-hint { font-size: 11px; font-weight: 600; color: #0369a1; }
-    .umd-date { font-size: 11px; color: #64748b; }
+    .umd-date { font-size: 10.5px; color: #64748b; }
     .umd-map-shell { position: relative; width: 100%; border-radius: 12px; overflow: hidden; }
     .umd-map-box {
-      width: 100%; height: 240px; border-radius: 12px; overflow: hidden;
+      width: 100%; height: clamp(185px, 33dvh, 270px); border-radius: 12px; overflow: hidden;
       border: 1px solid #cbd5e1; background: #e2e8f0; z-index: 1;
       &.is-hidden { display: none; }
     }
+    .umd-center-fab {
+      position: absolute; top: 10px; right: 10px; z-index: 400;
+      display: inline-flex; align-items: center; gap: 4px; height: 32px; padding: 0 9px;
+      border-radius: 8px; border: 1px solid #cbd5e1; background: rgba(255,255,255,0.94);
+      color: #0f172a; font-size: 11.5px; font-weight: 700; cursor: pointer;
+      box-shadow: 0 2px 6px rgba(15, 23, 42, 0.16);
+      mat-icon { font-size: 15px; width: 15px; height: 15px; color: #0284c7; }
+    }
+    .umd-map-pill {
+      position: absolute; left: 50%; bottom: 22px; transform: translateX(-50%); z-index: 400;
+      pointer-events: none; padding: 3px 9px; border-radius: 99px;
+      background: rgba(15, 23, 42, 0.78); color: #fff; font-size: 10.5px; font-weight: 600;
+      white-space: nowrap; max-width: calc(100% - 20px); overflow: hidden; text-overflow: ellipsis;
+    }
     .umd-overlay {
-      height: 240px; border-radius: 12px; border: 1px solid #cbd5e1; background: #f8fafc;
-      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px;
-      font-size: 12.5px; font-weight: 600; color: #475569;
+      height: clamp(185px, 33dvh, 270px); border-radius: 12px; border: 1px solid #cbd5e1; background: #f8fafc;
+      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px;
+      font-size: 12px; font-weight: 600; color: #475569;
     }
     .umd-empty {
-      min-height: 168px; border-radius: 12px; border: 1.5px dashed #cbd5e1; background: #f8fafc;
-      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px;
-      padding: 16px; text-align: center; color: #475569; font-size: 12.5px;
-      mat-icon { font-size: 28px; width: 28px; height: 28px; color: #94a3b8; }
+      min-height: 156px; border-radius: 12px; border: 1.5px dashed #cbd5e1; background: #f8fafc;
+      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 7px;
+      padding: 14px; text-align: center; color: #475569; font-size: 12px;
+      mat-icon { font-size: 26px; width: 26px; height: 26px; color: #94a3b8; }
       p { margin: 0; line-height: 1.35; }
     }
     .umd-manual-btn {
-      margin-top: 2px; min-height: 36px; padding: 0 12px; border-radius: 9px;
+      margin-top: 2px; min-height: 36px; padding: 0 11px; border-radius: 9px;
       border: 1px solid #7dd3fc; background: #e0f2fe; color: #0369a1;
       font-size: 12px; font-weight: 700; display: inline-flex; align-items: center; gap: 5px; cursor: pointer;
       mat-icon { font-size: 16px; width: 16px; height: 16px; }
     }
     .umd-status {
-      display: flex; align-items: center; gap: 6px; padding: 8px 10px; border-radius: 10px; font-size: 12px; font-weight: 600;
-      mat-icon { font-size: 16px; width: 16px; height: 16px; flex-shrink: 0; }
+      display: flex; align-items: center; gap: 6px; padding: 7px 9px; border-radius: 9px; font-size: 11.5px; font-weight: 600;
+      mat-icon { font-size: 15px; width: 15px; height: 15px; flex-shrink: 0; }
       &--ok { background: #ecfdf5; color: #047857; border: 1px solid #a7f3d0; }
       &--err { background: #fef2f2; color: #b91c1c; border: 1px solid #fecaca; }
     }
-    .umd-actions { display: grid; gap: 8px; }
-    .umd-row-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .umd-actions { display: grid; gap: 7px; }
+    .umd-row-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
     .umd-btn {
-      min-height: 44px; padding: 0 12px; border-radius: 11px; text-decoration: none;
-      display: inline-flex; align-items: center; justify-content: center; gap: 7px;
-      font-size: 13px; font-weight: 700; cursor: pointer; border: 1px solid transparent;
-      mat-icon { font-size: 18px; width: 18px; height: 18px; flex-shrink: 0; }
+      min-height: 40px; padding: 0 10px; border-radius: 10px; text-decoration: none;
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+      font-size: 12.5px; font-weight: 700; cursor: pointer; border: 1px solid transparent;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0;
+      mat-icon { font-size: 17px; width: 17px; height: 17px; flex-shrink: 0; }
       &:disabled { opacity: .6; cursor: not-allowed; }
+      &--sm { min-height: 38px; padding: 0 8px; font-size: 12px; gap: 5px; mat-icon { font-size: 16px; width: 16px; height: 16px; } }
       &--primary { background: #196aff; color: #fff; }
       &--save { background: #0284c7; color: #fff; }
       &--sec { background: #f8fafc; border-color: #cbd5e1; color: #334155; }
-      &--gps { background: #ecfdf5; border-color: #10b981; color: #047857; }
-    }
-    @media (min-width: 600px) {
-      .umd-map-box, .umd-overlay { height: 280px; }
+      &--gps { min-height: 38px; background: #ecfdf5; border-color: #10b981; color: #047857; }
     }
   `],
 })
@@ -340,8 +374,8 @@ export class UbicacionMapaDialogComponent implements AfterViewInit, OnDestroy {
 
   readonly badgeLabel = computed(() => {
     if (this.esExacto()) return 'GPS exacto';
-    if (this.esAproximado()) return 'Ubicación aproximada por dirección';
-    if (this.pinAjustadoManual()) return 'Punto fijado en el mapa';
+    if (this.esAproximado()) return 'Ubicación aprox.';
+    if (this.pinAjustadoManual()) return 'Punto fijado';
     return 'Solo dirección escrita';
   });
 
@@ -394,73 +428,81 @@ export class UbicacionMapaDialogComponent implements AfterViewInit, OnDestroy {
     }
 
     const dir = this.direccionClean();
-    if (!dir) return;
-
-    const coordsTexto = parsearCoordenadasDesdeTexto(dir);
-    if (coordsTexto) {
-      this.lat.set(coordsTexto.lat);
-      this.lng.set(coordsTexto.lng);
-      this.esAproximado.set(false);
-      this.esExacto.set(true);
-      this.renderizarMapa(coordsTexto.lat, coordsTexto.lng, 17, true);
-      return;
-    }
-
-    this.buscandoDireccion.set(true);
-    try {
-      const geo = await this.api.geocodificarDireccion(dir);
-      if (this.viewDestroyed) return;
-      if (geo.encontrado && coordenadasValidas(geo.lat, geo.lng)) {
-        const gLat = normalizarCoordenada(geo.lat)!;
-        const gLng = normalizarCoordenada(geo.lng)!;
-        this.lat.set(gLat);
-        this.lng.set(gLng);
-        this.esExacto.set(geo.aproximado === false);
-        this.esAproximado.set(geo.aproximado !== false);
-        this.buscandoDireccion.set(false);
-        this.renderizarMapa(gLat, gLng, 16, geo.aproximado === false);
+    if (dir) {
+      const coordsTexto = parsearCoordenadasDesdeTexto(dir);
+      if (coordsTexto) {
+        this.lat.set(coordsTexto.lat);
+        this.lng.set(coordsTexto.lng);
+        this.esAproximado.set(false);
+        this.esExacto.set(true);
+        this.renderizarMapa(coordsTexto.lat, coordsTexto.lng, 17, true);
         return;
       }
-    } finally {
-      if (!this.viewDestroyed) {
-        this.buscandoDireccion.set(false);
+
+      this.buscandoDireccion.set(true);
+      try {
+        const geo = await this.api.geocodificarDireccion(dir);
+        if (this.viewDestroyed) return;
+        if (geo.encontrado && coordenadasValidas(geo.lat, geo.lng)) {
+          const gLat = normalizarCoordenada(geo.lat)!;
+          const gLng = normalizarCoordenada(geo.lng)!;
+          this.lat.set(gLat);
+          this.lng.set(gLng);
+          this.esExacto.set(geo.aproximado === false);
+          this.esAproximado.set(geo.aproximado !== false);
+          this.buscandoDireccion.set(false);
+          this.renderizarMapa(gLat, gLng, 16, geo.aproximado === false);
+          return;
+        }
+      } finally {
+        if (!this.viewDestroyed) {
+          this.buscandoDireccion.set(false);
+        }
       }
     }
+
+    if (this.data.abrirMapaDirecto && this.data.permitirActualizarGps) {
+      await this.abrirMapaManual();
+    }
+  }
+
+  private ensureMapInstance(center: [number, number], zoom: number): boolean {
+    const el = this.mapHost?.nativeElement;
+    if (!el) return false;
+
+    if (!this.map) {
+      this.map = L.map(el, {
+        zoomControl: true,
+        attributionControl: true,
+      }).setView(center, zoom);
+
+      L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        maxZoom: 19,
+        attribution: '&copy; OpenStreetMap',
+      }).addTo(this.map);
+
+      if (this.data.permitirActualizarGps) {
+        this.map.on('click', (ev: L.LeafletMouseEvent) => {
+          this.moverPinManual(ev.latlng.lat, ev.latlng.lng);
+        });
+      }
+
+      if (typeof ResizeObserver !== 'undefined') {
+        this.resizeObserver = new ResizeObserver(() => {
+          this.map?.invalidateSize({ animate: false });
+        });
+        this.resizeObserver.observe(el);
+      }
+    } else {
+      this.map.setView(center, zoom);
+    }
+    return true;
   }
 
   private renderizarMapa(lat: number, lng: number, zoom: number, exacto: boolean): void {
     setTimeout(() => {
       if (this.viewDestroyed) return;
-      const el = this.mapHost?.nativeElement;
-      if (!el) return;
-
-      if (!this.map) {
-        this.map = L.map(el, {
-          zoomControl: true,
-          attributionControl: true,
-        }).setView([lat, lng], zoom);
-
-        L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-          maxZoom: 19,
-          attribution: '&copy; OpenStreetMap',
-        }).addTo(this.map);
-
-        if (this.data.permitirActualizarGps) {
-          this.map.on('click', (ev: L.LeafletMouseEvent) => {
-            this.moverPinManual(ev.latlng.lat, ev.latlng.lng);
-          });
-        }
-
-        if (typeof ResizeObserver !== 'undefined') {
-          this.resizeObserver = new ResizeObserver(() => {
-            this.map?.invalidateSize({ animate: false });
-          });
-          this.resizeObserver.observe(el);
-        }
-      } else {
-        this.map.setView([lat, lng], zoom);
-      }
-
+      if (!this.ensureMapInstance([lat, lng], zoom)) return;
       this.actualizarMarcador(lat, lng, exacto);
       setTimeout(() => {
         if (!this.viewDestroyed) {
@@ -477,6 +519,7 @@ export class UbicacionMapaDialogComponent implements AfterViewInit, OnDestroy {
       this.marker = L.marker([lat, lng], {
         draggable: Boolean(this.data.permitirActualizarGps),
         icon,
+        zIndexOffset: 500,
       }).addTo(this.map);
 
       if (this.data.permitirActualizarGps) {
@@ -505,37 +548,27 @@ export class UbicacionMapaDialogComponent implements AfterViewInit, OnDestroy {
     this.mensajeOk.set(null);
     this.mensajeErr.set(null);
     this.actualizarMarcador(nLat, nLng, false);
+    this.map?.panTo([nLat, nLng], { animate: true });
   }
 
-  abrirMapaManual(): void {
+  centrarEnPin(): void {
+    if (!this.map || !this.tieneCoords()) return;
+    const zoomActual = this.map.getZoom();
+    this.map.setView([this.lat()!, this.lng()!], Math.max(zoomActual, 16), { animate: true });
+  }
+
+  async abrirMapaManual(): Promise<void> {
     this.modoManual.set(true);
     this.mensajeErr.set(null);
+
+    const base = await this.api.getUbicacionBaseOrg().catch(() => null);
+    if (this.viewDestroyed) return;
+    const center: [number, number] = base ? [base.lat, base.lng] : MEXICO_CENTER;
+    const zoom = base ? ORG_BASE_ZOOM : MEXICO_ZOOM;
+
     setTimeout(() => {
       if (this.viewDestroyed) return;
-      const el = this.mapHost?.nativeElement;
-      if (!el) return;
-      if (!this.map) {
-        this.map = L.map(el, {
-          zoomControl: true,
-          attributionControl: true,
-        }).setView(MEXICO_CENTER, MEXICO_ZOOM);
-
-        L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-          maxZoom: 19,
-          attribution: '&copy; OpenStreetMap',
-        }).addTo(this.map);
-
-        this.map.on('click', (ev: L.LeafletMouseEvent) => {
-          this.moverPinManual(ev.latlng.lat, ev.latlng.lng);
-        });
-
-        if (typeof ResizeObserver !== 'undefined') {
-          this.resizeObserver = new ResizeObserver(() => {
-            this.map?.invalidateSize({ animate: false });
-          });
-          this.resizeObserver.observe(el);
-        }
-      }
+      if (!this.ensureMapInstance(center, zoom)) return;
       setTimeout(() => {
         if (!this.viewDestroyed) {
           this.map?.invalidateSize({ animate: false });

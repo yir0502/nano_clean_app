@@ -151,6 +151,30 @@
                 </div>
               </div>
 
+              <div class="gr g6">
+                <label class="field-lbl ifl" for="pf-direccion-entrega">
+                  <mat-icon aria-hidden="true">location_on</mat-icon>
+                  <span>Ubicación del cliente (opcional)</span>
+                </label>
+                <div class="inp-wrap fl">
+                  <mat-icon aria-hidden="true">home</mat-icon>
+                  <input
+                    id="pf-direccion-entrega"
+                    type="text"
+                    maxlength="240"
+                    formControlName="direccion_entrega"
+                    placeholder="Calle, número, colonia, ciudad o pega enlace Maps" />
+                </div>
+                <app-ubicacion-controls
+                  [direccion]="direccionEntregaSignal()"
+                  [lat]="entregaLat()"
+                  [lng]="entregaLng()"
+                  [titulo]="form.controls.cliente_nombre.value || 'Ubicación del cliente'"
+                  [compacto]="true"
+                  (coordsChange)="onUbicacionCoordsChange($event)">
+                </app-ubicacion-controls>
+              </div>
+
               @if (selectedCliente(); as cliente) {
                 <div class="loyalty-box gr">
                   <div class="flb fw">
@@ -835,32 +859,6 @@
                       </span>
                     }
                   </div>
-                </div>
-              }
-
-              @if (mostrarDireccionEntrega()) {
-                <div class="gr g6">
-                  <label class="field-lbl ifl" for="pf-direccion-entrega">
-                    <mat-icon aria-hidden="true">local_shipping</mat-icon>
-                    <span>Dirección de entrega / recolección</span>
-                  </label>
-                  <div class="inp-wrap fl">
-                    <mat-icon aria-hidden="true">location_on</mat-icon>
-                    <input
-                      id="pf-direccion-entrega"
-                      type="text"
-                      maxlength="240"
-                      formControlName="direccion_entrega"
-                      placeholder="Calle, número, colonia, referencias o enlace Maps" />
-                  </div>
-                  <app-ubicacion-controls
-                    [direccion]="direccionEntregaSignal()"
-                    [lat]="entregaLat()"
-                    [lng]="entregaLng()"
-                    [titulo]="form.controls.cliente_nombre.value || 'Entrega del pedido'"
-                    [compacto]="true"
-                    (coordsChange)="onUbicacionCoordsChange($event)">
-                  </app-ubicacion-controls>
                 </div>
               }
 

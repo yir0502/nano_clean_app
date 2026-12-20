@@ -1091,7 +1091,7 @@ describe('PedidoFormComponent', () => {
       expect(component.kilosEfectivosPedido()).toBe(4);
     });
 
-    it('activa Servicio a domicilio, autocompleta direccion del cliente y envia direccion_entrega al guardar', async () => {
+    it('muestra siempre ubicacion del cliente, precarga GPS al seleccionar cliente y la conserva al quitar domicilio', async () => {
       const extrasCatalogo: ServicioExtraCatalogo[] = [
         {
           id: 'ext-domicilio', org_id: 'org-1', nombre: 'Servicio a domicilio (Entrega)',
@@ -1103,6 +1103,10 @@ describe('PedidoFormComponent', () => {
       await setupComponent({ servicios: makeServiciosCatalogo(), extras: extrasCatalogo });
       const host = getHost();
 
+      // Siempre visible incluso sin activar Servicio a domicilio ni abrir captura rapida
+      expect(host.querySelector('#pf-direccion-entrega')).not.toBeNull();
+      expect(host.querySelector('app-ubicacion-controls')).not.toBeNull();
+
       component.selectCliente(makeCliente({
         id: 'cli-dom',
         direccion: 'Av. Reforma 123, Col. Centro',
@@ -1110,21 +1114,24 @@ describe('PedidoFormComponent', () => {
         longitud: -99.501234,
       }));
       fixture.detectChanges();
-      expect(host.querySelector('#pf-direccion-entrega')).toBeNull();
 
-      tap(queryRequired<HTMLButtonElement>(host, 'button.pos-toggle'));
-      tap(findBtn(host, 'button.pos-extra-btn', 'Servicio a domicilio (Entrega)'));
-
+      // Precarga inmediata al seleccionar cliente
       const dirInput = queryRequired<HTMLInputElement>(host, '#pf-direccion-entrega');
       expect(dirInput.value).toBe('Av. Reforma 123, Col. Centro');
       expect(component.entregaLat()).toBe(17.551234);
       expect(component.entregaLng()).toBe(-99.501234);
+
+      tap(queryRequired<HTMLButtonElement>(host, 'button.pos-toggle'));
+      tap(findBtn(host, 'button.pos-extra-btn', 'Servicio a domicilio (Entrega)'));
       expect(component.form.controls.monto_total.value).toBe(25);
       expect(component.form.controls.descripcion.value).toContain('Servicio a domicilio (Entrega)');
 
       setInput(dirInput, 'Av. Reforma 123, Depto 4B');
       await component.save();
 
+      expect(apiStub.updateCliente).toHaveBeenCalledWith('cli-dom', {
+        direccion: 'Av. Reforma 123, Depto 4B',
+      });
       expect(apiStub.createPedido).toHaveBeenCalledOnceWith(
         jasmine.objectContaining<PedidoCreatePayload>({
           direccion_entrega: 'Av. Reforma 123, Depto 4B',
@@ -1134,12 +1141,42 @@ describe('PedidoFormComponent', () => {
         })
       );
 
-      // Al desactivar el ultimo extra de domicilio, limpia la direccion y coordenadas y oculta el campo
+      // Al desactivar Servicio a domicilio NO se borra la ubicacion del cliente
       tap(findBtn(host, 'button.pos-extra-btn', 'Servicio a domicilio (Entrega)'));
-      expect(component.form.controls.direccion_entrega.value).toBe('');
-      expect(component.entregaLat()).toBeNull();
-      expect(component.entregaLng()).toBeNull();
-      expect(host.querySelector('#pf-direccion-entrega')).toBeNull();
+      expect(component.form.controls.direccion_entrega.value).toBe('Av. Reforma 123, Depto 4B');
+      expect(component.entregaLat()).toBe(17.551234);
+      expect(component.entregaLng()).toBe(-99.501234);
+      expect(host.querySelector('#pf-direccion-entrega')).not.toBeNull();
+
+      // Cliente nuevo con direccion y GPS los envia en createCliente y createPedido
+      component.clearCliente();
+      apiStub.createPedido.calls.reset();
+      apiStub.createCliente.calls.reset();
+      component.form.patchValue({
+        cliente_nombre: 'Rosa Vega',
+        cliente_telefono: '7471234567',
+        descripcion: 'Lavado normal',
+        monto_total: 80,
+        direccion_entrega: '6 poniente 603, Chilapa',
+      });
+      component.onUbicacionCoordsChange({ lat: 17.5965, lng: -99.181 });
+      await component.save();
+
+      expect(apiStub.createCliente).toHaveBeenCalledOnceWith(
+        jasmine.objectContaining({
+          nombre: 'Rosa Vega',
+          direccion: '6 poniente 603, Chilapa',
+          latitud: 17.5965,
+          longitud: -99.181,
+        })
+      );
+      expect(apiStub.createPedido).toHaveBeenCalledOnceWith(
+        jasmine.objectContaining<PedidoCreatePayload>({
+          direccion_entrega: '6 poniente 603, Chilapa',
+          entrega_lat: 17.5965,
+          entrega_lng: -99.181,
+        })
+      );
     });
   });
 });

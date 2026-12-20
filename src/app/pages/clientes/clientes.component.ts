@@ -387,8 +387,10 @@ export class ClientesComponent implements OnInit, AfterViewInit, OnDestroy {
     this.dialog.open<UbicacionMapaDialogComponent, UbicacionMapaDialogData>(
       UbicacionMapaDialogComponent,
       {
-        width: '440px',
-        maxWidth: '96vw',
+        width: '420px',
+        maxWidth: '94vw',
+        maxHeight: '92dvh',
+        panelClass: 'ubicacion-mapa-panel',
         data: {
           titulo: cliente.nombre,
           subtitulo: cliente.telefono || null,
