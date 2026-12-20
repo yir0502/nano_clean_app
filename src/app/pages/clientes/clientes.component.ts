@@ -21,12 +21,17 @@ import { MatTooltipModule } from '@angular/material/tooltip';
 
 import { ApiClientService } from '../../core/api-client.service';
 import { Cliente } from '../../core/models';
+import { coordenadasValidas } from '../../core/ubicacion.helpers';
 import { ClienteDialogComponent } from './dialogs/cliente-dialog.component';
 import { CampaignSettingsDialogComponent } from './dialogs/campaign-settings-dialog.component';
 import {
   ConfirmDialogComponent,
   ConfirmDialogData,
 } from '../../shared/components/confirm-dialog/confirm-dialog.component';
+import {
+  UbicacionMapaDialogComponent,
+  type UbicacionMapaDialogData,
+} from '../../shared/components/ubicacion-mapa-dialog/ubicacion-mapa-dialog.component';
 
 import { NgChartsModule } from 'ng2-charts';
 import type { ChartConfiguration, ChartData } from 'chart.js';
@@ -371,6 +376,39 @@ export class ClientesComponent implements OnInit, AfterViewInit, OnDestroy {
     } catch {
       this.snackBar.open('No se pudo eliminar', 'Cerrar', { duration: 3000 });
     }
+  }
+
+  hasCoords(c: Cliente): boolean {
+    return coordenadasValidas(c.latitud, c.longitud);
+  }
+
+  abrirMapaCliente(cliente: Cliente, event: MouseEvent): void {
+    event.stopPropagation();
+    this.dialog.open<UbicacionMapaDialogComponent, UbicacionMapaDialogData>(
+      UbicacionMapaDialogComponent,
+      {
+        width: '440px',
+        maxWidth: '96vw',
+        data: {
+          titulo: cliente.nombre,
+          subtitulo: cliente.telefono || null,
+          direccion: cliente.direccion || null,
+          lat: cliente.latitud ?? null,
+          lng: cliente.longitud ?? null,
+          ubicacionActualizadaAt: cliente.ubicacion_actualizada_at ?? null,
+          permitirActualizarGps: true,
+          onGuardarGps: async (coords) => {
+            const updated = await this.api.updateCliente(cliente.id, {
+              latitud: coords.lat,
+              longitud: coords.lng,
+            });
+            this.items.update((list) =>
+              list.map((c) => (c.id === cliente.id ? { ...c, ...updated } : c))
+            );
+          },
+        },
+      }
+    );
   }
 
   // --- Helpers Visuales ---

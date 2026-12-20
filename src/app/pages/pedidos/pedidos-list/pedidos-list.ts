@@ -28,9 +28,17 @@ import type {
 } from '../../../core/models';
 import { PedidoActionsService } from '../../../core/pedido-actions.service';
 import {
+  construirUrlGoogleMapsRuta,
+  coordenadasValidas,
+} from '../../../core/ubicacion.helpers';
+import {
   ConfirmDialogComponent,
   type ConfirmDialogData,
 } from '../../../shared/components/confirm-dialog/confirm-dialog.component';
+import {
+  UbicacionMapaDialogComponent,
+  type UbicacionMapaDialogData,
+} from '../../../shared/components/ubicacion-mapa-dialog/ubicacion-mapa-dialog.component';
 import {
   EntregaDialogComponent,
   type EntregaDialogData,
@@ -78,6 +86,11 @@ export interface OrderCardVm {
   descripcionBreve: string;
   tieneDomicilio: boolean;
   direccionEntrega: string;
+  ubicacionLat: number | null;
+  ubicacionLng: number | null;
+  tieneGps: boolean;
+  mostrarUbicacion: boolean;
+  googleMapsRutaUrl: string | null;
 }
 
 export interface PaginationMeta {
@@ -254,13 +267,31 @@ export class PedidosListComponent implements OnInit, OnDestroy {
       const saldoPendiente = this.toFiniteNumber(pedido.saldo_pendiente);
       const hasDebt = saldoPendiente > 0;
       const isPaid = saldoPendiente === 0 && montoTotal > 0;
-      const direccionEntrega = (pedido.direccion_entrega ?? '').trim();
+      const dirPedido = (pedido.direccion_entrega ?? '').trim();
       const extras = Array.isArray(pedido.extras_aplicados) ? pedido.extras_aplicados : [];
       const tieneDomicilio =
-        direccionEntrega.length > 0 ||
+        dirPedido.length > 0 ||
         extras.some(
           (ex) => Boolean(ex.requiere_direccion) || /domicilio|recolecci/i.test(ex.nombre ?? '')
         );
+      const direccionEntrega =
+        dirPedido || (tieneDomicilio ? (pedido.cliente_direccion ?? '').trim() : '');
+      const ubicacionLat =
+        pedido.entrega_lat != null ? pedido.entrega_lat : (pedido.cliente_lat ?? null);
+      const ubicacionLng =
+        pedido.entrega_lng != null ? pedido.entrega_lng : (pedido.cliente_lng ?? null);
+      const tieneGps = coordenadasValidas(ubicacionLat, ubicacionLng);
+      const mostrarUbicacion =
+        tieneDomicilio ||
+        direccionEntrega.length > 0 ||
+        coordenadasValidas(pedido.entrega_lat, pedido.entrega_lng);
+      const googleMapsRutaUrl = mostrarUbicacion
+        ? construirUrlGoogleMapsRuta({
+            direccion: direccionEntrega,
+            lat: ubicacionLat,
+            lng: ubicacionLng,
+          })
+        : null;
       return {
         pedido,
         stage: getPedidoStageMeta(pedido.estado),
@@ -278,6 +309,11 @@ export class PedidosListComponent implements OnInit, OnDestroy {
         descripcionBreve: (pedido.descripcion ?? '').trim(),
         tieneDomicilio,
         direccionEntrega,
+        ubicacionLat,
+        ubicacionLng,
+        tieneGps,
+        mostrarUbicacion,
+        googleMapsRutaUrl,
       };
     });
   });
@@ -703,6 +739,41 @@ export class PedidosListComponent implements OnInit, OnDestroy {
     });
   }
 
+  abrirMapaPedido(card: OrderCardVm, event: MouseEvent): void {
+    event.stopPropagation();
+    const pedido = card.pedido;
+    this.dialog.open<UbicacionMapaDialogComponent, UbicacionMapaDialogData>(
+      UbicacionMapaDialogComponent,
+      {
+        width: '440px',
+        maxWidth: '96vw',
+        data: {
+          titulo: pedido.cliente_nombre || 'Cliente',
+          subtitulo: `Pedido ${pedido.folio}`,
+          direccion: card.direccionEntrega,
+          lat: card.ubicacionLat,
+          lng: card.ubicacionLng,
+          permitirActualizarGps: Boolean(pedido.cliente_id),
+          onGuardarGps: pedido.cliente_id
+            ? async (coords) => {
+                await this.api.updateCliente(pedido.cliente_id!, {
+                  latitud: coords.lat,
+                  longitud: coords.lng,
+                });
+                this.pedidos.update((list) =>
+                  list.map((item) =>
+                    item.cliente_id === pedido.cliente_id
+                      ? { ...item, cliente_lat: coords.lat, cliente_lng: coords.lng }
+                      : item
+                  )
+                );
+              }
+            : undefined,
+        },
+      }
+    );
+  }
+
   async notificarWhatsapp(pedido: Pedido, event: MouseEvent): Promise<void> {
     event.stopPropagation();
     if (this.sendingWaId() === pedido.id) {
@@ -851,13 +922,30 @@ export class PedidosListComponent implements OnInit, OnDestroy {
 
     const payload: PedidoUpdatePayload = { estado: nuevoEstado };
     const saldoPendiente = this.toFiniteNumber(pedido.saldo_pendiente);
+    const dirPedido = (pedido.direccion_entrega ?? '').trim();
+    const extras = Array.isArray(pedido.extras_aplicados) ? pedido.extras_aplicados : [];
+    const esDomicilio =
+      dirPedido.length > 0 ||
+      extras.some(
+        (ex) => Boolean(ex.requiere_direccion) || /domicilio|recolecci/i.test(ex.nombre ?? '')
+      );
+    let gpsGuardado = false;
 
-    if (nuevoEstado === 'entregado' && saldoPendiente > 0) {
+    if (nuevoEstado === 'entregado' && (saldoPendiente > 0 || esDomicilio)) {
       const dialogData: EntregaDialogData = {
         nombreCliente: pedido.cliente_nombre || 'Cliente',
         folio: pedido.folio,
         saldoPendiente,
         montoTotal: this.toFiniteNumber(pedido.monto_total),
+        ...(esDomicilio
+          ? {
+              clienteId: pedido.cliente_id,
+              direccionEntrega: dirPedido || pedido.cliente_direccion || null,
+              clienteLat: pedido.entrega_lat ?? pedido.cliente_lat ?? null,
+              clienteLng: pedido.entrega_lng ?? pedido.cliente_lng ?? null,
+              esDomicilio: true,
+            }
+          : {}),
       };
 
       const dialogRef = this.dialog.open<
@@ -876,12 +964,18 @@ export class PedidosListComponent implements OnInit, OnDestroy {
         return;
       }
 
-      if (decision.accion === 'cobrar') {
+      if (decision.accion === 'cobrar' && saldoPendiente > 0) {
         payload.monto_cobrado = saldoPendiente;
         payload.metodo_pago = decision.metodoPago || 'efectivo';
         if (decision.categoriaIngresoId) {
           payload.categoria_ingreso_id = decision.categoriaIngresoId;
         }
+      }
+      if (decision.ubicacionGps) {
+        payload.entrega_lat = decision.ubicacionGps.lat;
+        payload.entrega_lng = decision.ubicacionGps.lng;
+        payload.guardar_ubicacion_cliente = true;
+        gpsGuardado = true;
       }
     }
 
@@ -894,11 +988,12 @@ export class PedidosListComponent implements OnInit, OnDestroy {
       if (nuevoEstado === 'entregado' && this.esActivos()) {
         this.pedidos.update((list) => list.filter((item) => item.id !== pedido.id));
         this.totalCount.update((prev) => Math.max(0, prev - 1));
+        const gpsSuffix = gpsGuardado ? ' y ubicación GPS guardada' : '';
         const msj = cobradoEnEntrega
-          ? `Pedido ${pedido.folio} entregado y cobro registrado en caja`
+          ? `Pedido ${pedido.folio} entregado, cobro registrado${gpsSuffix}`
           : saldoPendiente > 0
-            ? `Pedido ${pedido.folio} entregado (saldo enviado a Deudas)`
-            : `Pedido ${pedido.folio} entregado`;
+            ? `Pedido ${pedido.folio} entregado (saldo enviado a Deudas)${gpsSuffix}`
+            : `Pedido ${pedido.folio} entregado${gpsSuffix}`;
         this.snack.open(msj, 'OK', { duration: 3500 });
         return;
       }

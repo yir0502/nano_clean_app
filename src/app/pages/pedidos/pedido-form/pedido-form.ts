@@ -43,10 +43,15 @@ import {
 } from '../../../core/models';
 import { PedidoActionsService } from '../../../core/pedido-actions.service';
 import { TicketPrintService } from '../../../core/ticket-print.service';
+import { coordenadasValidas, parsearCoordenadasDesdeTexto } from '../../../core/ubicacion.helpers';
 import {
   ConfirmDialogComponent,
   ConfirmDialogData,
 } from '../../../shared/components/confirm-dialog/confirm-dialog.component';
+import {
+  UbicacionControlsComponent,
+  type UbicacionCoordsEvent,
+} from '../../../shared/components/ubicacion-controls/ubicacion-controls.component';
 import {
   AccionPedidoDialogComponent,
   AccionPedidoDialogData,
@@ -138,6 +143,7 @@ function isClienteRecord(value: unknown): value is Cliente {
     MatAutocompleteModule,
     MatSnackBarModule,
     MatDialogModule,
+    UbicacionControlsComponent,
   ],
   templateUrl: './pedido-form.html',
   styleUrls: ['./pedido-form.scss'],
@@ -228,6 +234,8 @@ export class PedidoFormComponent implements OnInit, OnDestroy {
   kilosManualesAgregados = signal<number>(0);
   descripcionSignal = signal<string>('');
   direccionEntregaSignal = signal<string>('');
+  entregaLat = signal<number | null>(null);
+  entregaLng = signal<number | null>(null);
   expressKiloActivo = signal<boolean>(false);
   expressUnidadActivo = signal<boolean>(false);
   categoriaActiva = signal<CategoriaServicio>('por_kilo');
@@ -239,6 +247,7 @@ export class PedidoFormComponent implements OnInit, OnDestroy {
   private kiloItemSeq = 0;
   private teniaExtrasIniciales = false;
   private teniaDireccionInicial = false;
+  private teniaCoordsIniciales = false;
 
   estadoActual = signal<Pedido['estado']>('recibido');
   sucursalSeleccionada = signal<string>('');
@@ -524,7 +533,16 @@ export class PedidoFormComponent implements OnInit, OnDestroy {
 
     this.form.controls.direccion_entrega.valueChanges
       .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe((val) => this.direccionEntregaSignal.set(val || ''));
+      .subscribe((val) => {
+        const clean = val || '';
+        this.direccionEntregaSignal.set(clean);
+        const parsed = parsearCoordenadasDesdeTexto(clean);
+        if (parsed && (this.entregaLat() !== parsed.lat || this.entregaLng() !== parsed.lng)) {
+          this.entregaLat.set(parsed.lat);
+          this.entregaLng.set(parsed.lng);
+          this.snack.open('Coordenadas detectadas desde enlace', 'OK', { duration: 2500 });
+        }
+      });
 
     this.form.controls.sucursal_id.valueChanges
       .pipe(takeUntilDestroyed(this.destroyRef))
@@ -1091,6 +1109,14 @@ export class PedidoFormComponent implements OnInit, OnDestroy {
     ) {
       this.form.patchValue({ direccion_entrega: cliente.direccion.trim() });
     }
+    if (
+      this.tieneExtraDomicilio() &&
+      !coordenadasValidas(this.entregaLat(), this.entregaLng()) &&
+      coordenadasValidas(cliente.latitud, cliente.longitud)
+    ) {
+      this.entregaLat.set(cliente.latitud!);
+      this.entregaLng.set(cliente.longitud!);
+    }
     this.formInvalid.set(this.form.invalid);
   }
 
@@ -1281,6 +1307,8 @@ export class PedidoFormComponent implements OnInit, OnDestroy {
         !this.tieneExtraDomicilio()
       ) {
         this.form.patchValue({ direccion_entrega: '' });
+        this.entregaLat.set(null);
+        this.entregaLng.set(null);
       }
       return;
     }
@@ -1314,6 +1342,19 @@ export class PedidoFormComponent implements OnInit, OnDestroy {
     ) {
       this.form.patchValue({ direccion_entrega: this.selectedCliente()!.direccion!.trim() });
     }
+    if (
+      extra.requiere_direccion &&
+      !coordenadasValidas(this.entregaLat(), this.entregaLng()) &&
+      coordenadasValidas(this.selectedCliente()?.latitud, this.selectedCliente()?.longitud)
+    ) {
+      this.entregaLat.set(this.selectedCliente()!.latitud!);
+      this.entregaLng.set(this.selectedCliente()!.longitud!);
+    }
+  }
+
+  onUbicacionCoordsChange(ev: UbicacionCoordsEvent): void {
+    this.entregaLat.set(ev.lat);
+    this.entregaLng.set(ev.lng);
   }
 
   quitarExtraAplicadoPorId(extraId: string): void {
@@ -1329,6 +1370,8 @@ export class PedidoFormComponent implements OnInit, OnDestroy {
       !this.tieneExtraDomicilio()
     ) {
       this.form.patchValue({ direccion_entrega: '' });
+      this.entregaLat.set(null);
+      this.entregaLng.set(null);
     }
   }
 
@@ -1358,10 +1401,26 @@ export class PedidoFormComponent implements OnInit, OnDestroy {
       const kilosInicial = Number(pedido.kilos_base) || 0;
       const extrasInicial = Array.isArray(pedido.extras_aplicados) ? pedido.extras_aplicados : [];
       const dirInicial = (pedido.direccion_entrega || '').trim();
+      const tieneDomInicial =
+        dirInicial.length > 0 ||
+        extrasInicial.some(
+          (ex) => Boolean(ex.requiere_direccion) || /domicilio|recolecci/i.test(ex.nombre || '')
+        );
+      const latInicial =
+        pedido.entrega_lat != null
+          ? pedido.entrega_lat
+          : (tieneDomInicial ? (pedido.cliente_lat ?? null) : null);
+      const lngInicial =
+        pedido.entrega_lng != null
+          ? pedido.entrega_lng
+          : (tieneDomInicial ? (pedido.cliente_lng ?? null) : null);
       this.kilosBaseInicial.set(kilosInicial);
       this.extrasAplicados.set(extrasInicial);
+      this.entregaLat.set(latInicial);
+      this.entregaLng.set(lngInicial);
       this.teniaExtrasIniciales = extrasInicial.length > 0;
       this.teniaDireccionInicial = dirInicial.length > 0;
+      this.teniaCoordsIniciales = coordenadasValidas(pedido.entrega_lat, pedido.entrega_lng);
 
       const evidencias = await this.api.listEvidencias(id);
       const fechaLocal =
@@ -1468,8 +1527,15 @@ export class PedidoFormComponent implements OnInit, OnDestroy {
     let montoCobradoEntrega = 0;
     let metodoCobroEntrega: MetodoPago | undefined;
     let categoriaCobroEntrega: string | null | undefined;
+    let guardarGpsEntrega: { lat: number; lng: number } | undefined;
 
-    if (this.isEdit() && esEntregado && this.estadoOriginal() !== 'entregado' && saldoPend > 0) {
+    if (
+      this.isEdit() &&
+      esEntregado &&
+      this.estadoOriginal() !== 'entregado' &&
+      (saldoPend > 0 || this.tieneExtraDomicilio())
+    ) {
+      const esDom = this.tieneExtraDomicilio();
       const dialogRef = this.dialog.open<
         EntregaDialogComponent,
         EntregaDialogData,
@@ -1480,6 +1546,15 @@ export class PedidoFormComponent implements OnInit, OnDestroy {
           folio: this.currentFolio(),
           saldoPendiente: saldoPend,
           montoTotal,
+          ...(esDom
+            ? {
+                clienteId: v.cliente_id || null,
+                direccionEntrega: (v.direccion_entrega || '').trim() || this.selectedCliente()?.direccion || null,
+                clienteLat: this.entregaLat() ?? this.selectedCliente()?.latitud ?? null,
+                clienteLng: this.entregaLng() ?? this.selectedCliente()?.longitud ?? null,
+                esDomicilio: true,
+              }
+            : {}),
         },
         disableClose: true,
         width: '400px',
@@ -1491,10 +1566,15 @@ export class PedidoFormComponent implements OnInit, OnDestroy {
         return;
       }
 
-      if (decision.accion === 'cobrar') {
+      if (decision.accion === 'cobrar' && saldoPend > 0) {
         montoCobradoEntrega = saldoPend;
         metodoCobroEntrega = decision.metodoPago || 'efectivo';
         categoriaCobroEntrega = decision.categoriaIngresoId;
+      }
+      if (decision.ubicacionGps) {
+        guardarGpsEntrega = decision.ubicacionGps;
+        this.entregaLat.set(decision.ubicacionGps.lat);
+        this.entregaLng.set(decision.ubicacionGps.lng);
       }
     }
 
@@ -1523,6 +1603,9 @@ export class PedidoFormComponent implements OnInit, OnDestroy {
       const kilosGuardar = this.kilosEfectivosPedido();
       const extrasGuardar = this.extrasAplicados();
       const direccionClean = (v.direccion_entrega || '').trim();
+      const latGuardar = this.entregaLat();
+      const lngGuardar = this.entregaLng();
+      const tieneCoordsGuardar = coordenadasValidas(latGuardar, lngGuardar);
 
       if (this.isEdit() && currentPedidoId) {
         const updatePayload: PedidoUpdatePayload = {
@@ -1539,6 +1622,12 @@ export class PedidoFormComponent implements OnInit, OnDestroy {
           ...(direccionClean.length > 0 || this.teniaDireccionInicial
             ? { direccion_entrega: direccionClean || null }
             : {}),
+          ...(tieneCoordsGuardar
+            ? { entrega_lat: latGuardar, entrega_lng: lngGuardar }
+            : this.teniaCoordsIniciales
+              ? { entrega_lat: null, entrega_lng: null }
+              : {}),
+          ...(guardarGpsEntrega ? { guardar_ubicacion_cliente: true } : {}),
         };
         if (montoCobradoEntrega > 0) {
           updatePayload.monto_cobrado = montoCobradoEntrega;
@@ -1564,6 +1653,7 @@ export class PedidoFormComponent implements OnInit, OnDestroy {
           ...(kilosGuardar > 0 ? { kilos_base: kilosGuardar } : {}),
           ...(extrasGuardar.length > 0 ? { extras_aplicados: extrasGuardar } : {}),
           ...(direccionClean.length > 0 ? { direccion_entrega: direccionClean } : {}),
+          ...(tieneCoordsGuardar ? { entrega_lat: latGuardar, entrega_lng: lngGuardar } : {}),
         };
         resultadoPedido = await this.api.createPedido(createPayload);
       }

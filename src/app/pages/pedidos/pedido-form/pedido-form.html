@@ -851,8 +851,16 @@
                       type="text"
                       maxlength="240"
                       formControlName="direccion_entrega"
-                      placeholder="Calle, número, colonia y referencias" />
+                      placeholder="Calle, número, colonia, referencias o enlace Maps" />
                   </div>
+                  <app-ubicacion-controls
+                    [direccion]="direccionEntregaSignal()"
+                    [lat]="entregaLat()"
+                    [lng]="entregaLng()"
+                    [titulo]="form.controls.cliente_nombre.value || 'Entrega del pedido'"
+                    [compacto]="true"
+                    (coordsChange)="onUbicacionCoordsChange($event)">
+                  </app-ubicacion-controls>
                 </div>
               }
 

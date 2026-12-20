@@ -20,9 +20,15 @@
           <span class="meta-chip" [class.meta-chip--ok]="cli.permite_whatsapp">
             <mat-icon>chat</mat-icon> {{ cli.permite_whatsapp ? 'WA Activo' : 'Sin WA' }}
           </span>
-          <span class="meta-chip meta-chip--addr" *ngIf="cli.direccion">
-            <mat-icon>location_on</mat-icon> {{ cli.direccion }}
-          </span>
+          <button
+            type="button"
+            class="meta-chip meta-chip--addr meta-chip--btn"
+            [class.meta-chip--ok]="tieneGps()"
+            *ngIf="cli.direccion || tieneGps()"
+            (click)="abrirMapaUbicacion()">
+            <mat-icon>{{ tieneGps() ? 'gps_fixed' : 'location_on' }}</mat-icon>
+            <span>{{ cli.direccion || 'GPS exacto' }}</span>
+          </button>
         </div>
       </div>
     </div>
@@ -31,6 +37,10 @@
       <button type="button" class="hdr-btn hdr-btn--wa" (click)="abrirWhatsapp()" [disabled]="!cliente()?.telefono">
         <mat-icon>chat</mat-icon>
         <span>WhatsApp</span>
+      </button>
+      <button type="button" class="hdr-btn hdr-btn--map" (click)="abrirMapaUbicacion()">
+        <mat-icon>{{ tieneGps() ? 'map' : 'add_location_alt' }}</mat-icon>
+        <span>{{ tieneGps() ? 'Mapa' : 'GPS' }}</span>
       </button>
       <button type="button" class="hdr-btn" (click)="editarCliente()">
         <mat-icon>edit</mat-icon>

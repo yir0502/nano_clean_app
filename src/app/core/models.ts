@@ -47,6 +47,9 @@ export interface Cliente {
   nombre: string;
   telefono: string;
   direccion?: string;
+  latitud?: number | null;
+  longitud?: number | null;
+  ubicacion_actualizada_at?: string | null;
   email?: string;
   permite_whatsapp: boolean;
   frecuencia_recordatorio: number;
@@ -87,6 +90,11 @@ export interface Pedido {
   kilos_base?: number | null;
   extras_aplicados?: PedidoExtraAplicado[];
   direccion_entrega?: string | null;
+  entrega_lat?: number | null;
+  entrega_lng?: number | null;
+  cliente_direccion?: string | null;
+  cliente_lat?: number | null;
+  cliente_lng?: number | null;
 }
 
 export interface PedidoCreatePayload extends Partial<Pedido> {
@@ -97,6 +105,8 @@ export interface PedidoCreatePayload extends Partial<Pedido> {
   kilos_base?: number | null;
   extras_aplicados?: PedidoExtraAplicado[];
   direccion_entrega?: string | null;
+  entrega_lat?: number | null;
+  entrega_lng?: number | null;
 }
 
 export interface PedidoUpdatePayload extends Partial<Pedido> {
@@ -107,6 +117,9 @@ export interface PedidoUpdatePayload extends Partial<Pedido> {
   kilos_base?: number | null;
   extras_aplicados?: PedidoExtraAplicado[];
   direccion_entrega?: string | null;
+  entrega_lat?: number | null;
+  entrega_lng?: number | null;
+  guardar_ubicacion_cliente?: boolean;
 }
 
 export interface PedidoEvidencia {

@@ -8,13 +8,19 @@ import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatSlideToggleModule } from '@angular/material/slide-toggle';
 import { MatSelectModule } from '@angular/material/select';
 import { Cliente } from '../../../core/models';
+import { coordenadasValidas, parsearCoordenadasDesdeTexto } from '../../../core/ubicacion.helpers';
+import {
+  UbicacionControlsComponent,
+  type UbicacionCoordsEvent,
+} from '../../../shared/components/ubicacion-controls/ubicacion-controls.component';
 
 @Component({
   selector: 'app-cliente-dialog',
   standalone: true,
   imports: [
     CommonModule, ReactiveFormsModule, MatDialogModule, MatButtonModule,
-    MatInputModule, MatFormFieldModule, MatSlideToggleModule, MatSelectModule
+    MatInputModule, MatFormFieldModule, MatSlideToggleModule, MatSelectModule,
+    UbicacionControlsComponent,
   ],
   template: `
     <h2 mat-dialog-title>{{ data ? 'Editar' : 'Nuevo' }} Cliente</h2>
@@ -44,8 +50,17 @@ import { Cliente } from '../../../core/models';
 
         <mat-form-field appearance="outline" class="full-width">
           <mat-label>Dirección</mat-label>
-          <textarea matInput formControlName="direccion" rows="2"></textarea>
+          <textarea matInput formControlName="direccion" rows="2" placeholder="Calle, número, colonia, referencias o enlace Maps" (input)="onDireccionInput()"></textarea>
         </mat-form-field>
+
+        <app-ubicacion-controls
+          class="ubicacion-block"
+          [direccion]="form.get('direccion')?.value"
+          [lat]="form.get('latitud')?.value"
+          [lng]="form.get('longitud')?.value"
+          [titulo]="form.get('nombre')?.value || 'Ubicación del cliente'"
+          (coordsChange)="onCoordsChange($event)">
+        </app-ubicacion-controls>
 
         <hr class="divider">
 
@@ -85,6 +100,7 @@ import { Cliente } from '../../../core/models';
   styles: [`
     .dialog-content { display: flex; flex-direction: column; gap: 12px; padding-top: 10px; width: 100%; box-sizing: border-box; }
     .full-width { width: 100%; }
+    .ubicacion-block { margin-top: -6px; margin-bottom: 4px; }
     .row { display: flex; gap: 12px; }
     .half-width { flex: 1; min-width: 0; }
     .divider { margin: 8px 0; border: 0; border-top: 1px solid #e2e8f0; }
@@ -108,6 +124,8 @@ export class ClienteDialogComponent implements OnInit {
       telefono: ['', [Validators.required, Validators.minLength(10)]],
       email: ['', [Validators.email]],
       direccion: [''],
+      latitud: [null as number | null],
+      longitud: [null as number | null],
       apto_promociones: [false],
       permite_whatsapp: [true],
       frecuencia_recordatorio: [15],
@@ -117,8 +135,24 @@ export class ClienteDialogComponent implements OnInit {
 
   ngOnInit(): void {
     if (this.data) {
-      this.form.patchValue(this.data);
+      this.form.patchValue({
+        ...this.data,
+        latitud: coordenadasValidas(this.data.latitud, this.data.longitud) ? this.data.latitud : null,
+        longitud: coordenadasValidas(this.data.latitud, this.data.longitud) ? this.data.longitud : null,
+      });
     }
+  }
+
+  onDireccionInput(): void {
+    const val = String(this.form.get('direccion')?.value || '');
+    const parsed = parsearCoordenadasDesdeTexto(val);
+    if (parsed) {
+      this.form.patchValue({ latitud: parsed.lat, longitud: parsed.lng });
+    }
+  }
+
+  onCoordsChange(ev: UbicacionCoordsEvent): void {
+    this.form.patchValue({ latitud: ev.lat, longitud: ev.lng });
   }
 
   save() {

@@ -12,6 +12,7 @@ import { MatDialog, MatDialogModule } from '@angular/material/dialog';
 import { MatSnackBar, MatSnackBarModule } from '@angular/material/snack-bar';
 
 import { ApiClientService } from '../../../core/api-client.service';
+import { coordenadasValidas } from '../../../core/ubicacion.helpers';
 import {
   Cliente,
   ClienteHistorialPedido,
@@ -20,6 +21,10 @@ import {
   PedidoEvidencia,
 } from '../../../core/models';
 import { ClienteDialogComponent } from '../dialogs/cliente-dialog.component';
+import {
+  UbicacionMapaDialogComponent,
+  type UbicacionMapaDialogData,
+} from '../../../shared/components/ubicacion-mapa-dialog/ubicacion-mapa-dialog.component';
 
 export type HistorialClienteFiltro =
   | 'todos'
@@ -201,6 +206,42 @@ export class ClienteHistorialComponent implements OnInit {
 
   isCobrosExpanded(pedidoId: string): boolean {
     return Boolean(this.cobrosExpandidos()[pedidoId]);
+  }
+
+  tieneGps = computed<boolean>(() => {
+    const cli = this.cliente();
+    return Boolean(cli && coordenadasValidas(cli.latitud, cli.longitud));
+  });
+
+  abrirMapaUbicacion(): void {
+    const cli = this.cliente();
+    if (!cli) return;
+    this.dialog.open<UbicacionMapaDialogComponent, UbicacionMapaDialogData>(
+      UbicacionMapaDialogComponent,
+      {
+        width: '440px',
+        maxWidth: '96vw',
+        data: {
+          titulo: cli.nombre,
+          subtitulo: cli.telefono || null,
+          direccion: cli.direccion || null,
+          lat: cli.latitud ?? null,
+          lng: cli.longitud ?? null,
+          ubicacionActualizadaAt: cli.ubicacion_actualizada_at ?? null,
+          permitirActualizarGps: true,
+          onGuardarGps: async (coords) => {
+            const updated = await this.api.updateCliente(cli.id, {
+              latitud: coords.lat,
+              longitud: coords.lng,
+            });
+            this.data.update((curr) =>
+              curr ? { ...curr, cliente: { ...curr.cliente, ...updated } } : curr
+            );
+            this.snackBar.open('Ubicación GPS del cliente guardada', 'OK', { duration: 2500 });
+          },
+        },
+      }
+    );
   }
 
   abrirWhatsapp(): void {

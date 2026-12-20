@@ -1103,7 +1103,12 @@ describe('PedidoFormComponent', () => {
       await setupComponent({ servicios: makeServiciosCatalogo(), extras: extrasCatalogo });
       const host = getHost();
 
-      component.selectCliente(makeCliente({ id: 'cli-dom', direccion: 'Av. Reforma 123, Col. Centro' }));
+      component.selectCliente(makeCliente({
+        id: 'cli-dom',
+        direccion: 'Av. Reforma 123, Col. Centro',
+        latitud: 17.551234,
+        longitud: -99.501234,
+      }));
       fixture.detectChanges();
       expect(host.querySelector('#pf-direccion-entrega')).toBeNull();
 
@@ -1112,6 +1117,8 @@ describe('PedidoFormComponent', () => {
 
       const dirInput = queryRequired<HTMLInputElement>(host, '#pf-direccion-entrega');
       expect(dirInput.value).toBe('Av. Reforma 123, Col. Centro');
+      expect(component.entregaLat()).toBe(17.551234);
+      expect(component.entregaLng()).toBe(-99.501234);
       expect(component.form.controls.monto_total.value).toBe(25);
       expect(component.form.controls.descripcion.value).toContain('Servicio a domicilio (Entrega)');
 
@@ -1121,13 +1128,17 @@ describe('PedidoFormComponent', () => {
       expect(apiStub.createPedido).toHaveBeenCalledOnceWith(
         jasmine.objectContaining<PedidoCreatePayload>({
           direccion_entrega: 'Av. Reforma 123, Depto 4B',
+          entrega_lat: 17.551234,
+          entrega_lng: -99.501234,
           monto_total: 25,
         })
       );
 
-      // Al desactivar el ultimo extra de domicilio, limpia la direccion y oculta el campo
+      // Al desactivar el ultimo extra de domicilio, limpia la direccion y coordenadas y oculta el campo
       tap(findBtn(host, 'button.pos-extra-btn', 'Servicio a domicilio (Entrega)'));
       expect(component.form.controls.direccion_entrega.value).toBe('');
+      expect(component.entregaLat()).toBeNull();
+      expect(component.entregaLng()).toBeNull();
       expect(host.querySelector('#pf-direccion-entrega')).toBeNull();
     });
   });

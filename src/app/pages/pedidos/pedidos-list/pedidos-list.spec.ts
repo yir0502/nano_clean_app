@@ -716,6 +716,8 @@ describe('PedidosListComponent', () => {
       const pedidoDom = makePedido({
         id: 'ped-dom', folio: 'LAV-7700', estado: 'listo',
         direccion_entrega: 'Calle Hidalgo 45, Col. Norte',
+        entrega_lat: 17.551234,
+        entrega_lng: -99.501234,
         extras_aplicados: [
           {
             id: 'ext-dom', nombre: 'Servicio a domicilio (Entrega)', tipo_cobro: 'fijo',
@@ -727,6 +729,50 @@ describe('PedidosListComponent', () => {
       const host = getHost();
       expect(queryReq(host, '.delivery-pill').textContent).toContain('Domicilio');
       expect(queryReq(host, '.order-address').textContent).toContain('Calle Hidalgo 45, Col. Norte');
+      expect(queryReq(host, '.gps-badge').textContent?.trim()).toBe('GPS');
+      const mapsLink = queryReq<HTMLAnchorElement>(host, 'a.loc-btn--go');
+      expect(mapsLink.getAttribute('href')).toContain('google.com/maps/dir/?api=1&destination=17.551234%2C-99.501234');
+      expect(queryReq(host, 'button.loc-btn').textContent).toContain('Mapa');
+    });
+
+    it('abre EntregaDialog en pedido a domicilio pagado y envia coordenadas GPS al guardar ubicacion del cliente', async () => {
+      const pedidoDomPagado = makePedido({
+        id: 'ped-dom-gps', folio: 'LAV-7701', estado: 'listo', saldo_pendiente: 0, monto_total: 150,
+        cliente_id: 'cli-gps',
+        direccion_entrega: 'Av. Juárez 88',
+        extras_aplicados: [
+          {
+            id: 'ext-dom', nombre: 'Servicio a domicilio (Entrega)', tipo_cobro: 'fijo',
+            precio_unitario: 25, monto: 25, origen: 'admin', requiere_direccion: true,
+          },
+        ],
+      });
+      await setup({ response: makePage([pedidoDomPagado], 1, { total: 1, en_proceso: 0, listos: 1 }) });
+
+      const resp: EntregaDialogResponse = {
+        accion: 'entregar',
+        ubicacionGps: { lat: 17.554321, lng: -99.509876 },
+      };
+      dialogStub.open.and.returnValue(dialogRefOf(resp));
+      await clickAndFlush(queryReq<HTMLButtonElement>(getHost(), '.order-card .act-cta'));
+
+      expect(dialogStub.open).toHaveBeenCalledWith(
+        EntregaDialogComponent,
+        jasmine.objectContaining({
+          data: jasmine.objectContaining({
+            clienteId: 'cli-gps',
+            esDomicilio: true,
+            direccionEntrega: 'Av. Juárez 88',
+            saldoPendiente: 0,
+          }),
+        })
+      );
+      expect(apiStub.updatePedido).toHaveBeenCalledOnceWith('ped-dom-gps', {
+        estado: 'entregado',
+        entrega_lat: 17.554321,
+        entrega_lng: -99.509876,
+        guardar_ubicacion_cliente: true,
+      });
     });
   });
 });

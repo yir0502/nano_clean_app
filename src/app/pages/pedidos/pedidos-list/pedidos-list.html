@@ -416,12 +416,36 @@
         </div>
 
         <p class="order-desc" *ngIf="card.descripcionBreve">{{ card.descripcionBreve }}</p>
-
-        <p class="order-address" *ngIf="card.direccionEntrega">
-          <mat-icon aria-hidden="true">location_on</mat-icon>
-          <span>{{ card.direccionEntrega }}</span>
-        </p>
       </a>
+
+      <div class="order-location-bar" *ngIf="card.mostrarUbicacion">
+        <p class="order-address">
+          <mat-icon aria-hidden="true">{{ card.tieneGps ? 'gps_fixed' : 'location_on' }}</mat-icon>
+          <span>{{ card.direccionEntrega || 'Ubicación GPS registrada' }}</span>
+          <em class="gps-badge" *ngIf="card.tieneGps">GPS</em>
+        </p>
+        <div class="loc-actions">
+          <button
+            type="button"
+            class="loc-btn"
+            (click)="abrirMapaPedido(card, $event)"
+            [attr.aria-label]="'Ver mapa del pedido ' + card.pedido.folio">
+            <mat-icon aria-hidden="true">map</mat-icon>
+            <span>Mapa</span>
+          </button>
+          <a
+            *ngIf="card.googleMapsRutaUrl as mapsUrl"
+            class="loc-btn loc-btn--go"
+            [href]="mapsUrl"
+            target="_blank"
+            rel="noopener noreferrer"
+            (click)="$event.stopPropagation()"
+            [attr.aria-label]="'Abrir ruta en Google Maps del pedido ' + card.pedido.folio">
+            <mat-icon aria-hidden="true">directions</mat-icon>
+            <span>Ir</span>
+          </a>
+        </div>
+      </div>
 
       <div
         class="order-progress"

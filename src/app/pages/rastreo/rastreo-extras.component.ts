@@ -4,11 +4,19 @@ import { MatIconModule } from '@angular/material/icon';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 
 import type { PedidoExtraAplicado, RastreoExtraDisponible } from '../../core/models';
+import {
+  construirUrlGoogleMapsPin,
+  coordenadasValidas,
+  obtenerUbicacionDispositivo,
+  parsearCoordenadasDesdeTexto,
+} from '../../core/ubicacion.helpers';
 
 export interface RastreoExtraToggleEvent {
   extraId: string;
   habilitado: boolean;
   direccionEntrega?: string | null;
+  entregaLat?: number | null;
+  entregaLng?: number | null;
 }
 
 @Component({
@@ -119,25 +127,32 @@ export interface RastreoExtraToggleEvent {
                 @if (extra.requiere_direccion && extra.aplicado && !editandoDir) {
                   <div class="rx-addr-view">
                     <span class="rx-addr-view__txt">
-                      <mat-icon aria-hidden="true">location_on</mat-icon>
+                      <mat-icon aria-hidden="true">{{ tieneCoordsActuales() ? 'gps_fixed' : 'location_on' }}</mat-icon>
                       <span>{{ direccionMostrada() || 'Dirección por confirmar en sucursal' }}</span>
                     </span>
-                    @if (editable) {
-                      <button
-                        type="button"
-                        class="rx-addr-edit"
-                        [disabled]="togglingId() !== null"
-                        (click)="abrirEditorDireccion(extra)">
-                        Editar dirección
-                      </button>
-                    }
+                    <div class="rx-addr-view__acts">
+                      @if (urlMapsActual(); as mapsUrl) {
+                        <a class="rx-addr-edit" [href]="mapsUrl" target="_blank" rel="noopener noreferrer">
+                          Ver en Maps
+                        </a>
+                      }
+                      @if (editable) {
+                        <button
+                          type="button"
+                          class="rx-addr-edit"
+                          [disabled]="togglingId() !== null"
+                          (click)="abrirEditorDireccion(extra)">
+                          Editar
+                        </button>
+                      }
+                    </div>
                   </div>
                 }
 
                 @if (editandoDir) {
                   <div class="rx-addr-form">
                     <label class="rx-addr-lbl" [for]="'rx-dir-' + extra.id">
-                      Dirección de entrega y referencias *
+                      Dirección de entrega y referencias (o comparte tu GPS)
                     </label>
                     <input
                       [id]="'rx-dir-' + extra.id"
@@ -146,7 +161,28 @@ export interface RastreoExtraToggleEvent {
                       maxlength="240"
                       [value]="direccionDraft()"
                       (input)="onDireccionInput($event)"
-                      placeholder="Ej. Av. Principal #45, Col. Centro, portón blanco" />
+                      placeholder="Ej. Av. Principal #45, portón blanco o enlace Maps" />
+                    <div class="rx-gps-row">
+                      <button
+                        type="button"
+                        class="rx-gps-btn"
+                        [disabled]="capturandoGps() || togglingId() !== null"
+                        (click)="capturarGpsCliente()">
+                        @if (capturandoGps()) {
+                          <mat-spinner diameter="14"></mat-spinner>
+                          <span>Obteniendo GPS...</span>
+                        } @else {
+                          <mat-icon aria-hidden="true">my_location</mat-icon>
+                          <span>{{ tieneDraftCoords() ? 'Actualizar mi GPS' : 'Usar mi ubicación actual (GPS)' }}</span>
+                        }
+                      </button>
+                      @if (tieneDraftCoords()) {
+                        <span class="rx-gps-ok">
+                          <mat-icon aria-hidden="true">check_circle</mat-icon>
+                          <span>GPS listo{{ precisionDraft() !== null ? ' (±' + precisionDraft() + ' m)' : '' }}</span>
+                        </span>
+                      }
+                    </div>
                     @if (direccionError()) {
                       <span class="rx-addr-err" role="alert">{{ direccionError() }}</span>
                     }
@@ -286,8 +322,21 @@ export interface RastreoExtraToggleEvent {
       mat-icon { font-size: 16px; width: 16px; height: 16px; color: #0284c7; flex-shrink: 0; }
     }
     .rx-addr-edit {
-      border: 0; background: none; color: #0284c7; font-size: 12px; font-weight: 700; cursor: pointer; padding: 2px 4px;
+      border: 0; background: none; color: #0284c7; font-size: 12px; font-weight: 700; cursor: pointer; padding: 2px 4px; text-decoration: none;
       &:hover { text-decoration: underline; }
+    }
+    .rx-addr-view__acts { display: inline-flex; align-items: center; gap: 10px; }
+    .rx-gps-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+    .rx-gps-btn {
+      display: inline-flex; align-items: center; gap: 5px; height: 34px; padding: 0 11px; border-radius: 9px;
+      border: 1px solid #7dd3fc; background: #f0f9ff; color: #0369a1; font-size: 12px; font-weight: 700; cursor: pointer;
+      mat-icon { font-size: 16px; width: 16px; height: 16px; }
+      &:disabled { opacity: .6; cursor: not-allowed; }
+    }
+    .rx-gps-ok {
+      display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px; border-radius: 99px;
+      background: #ecfdf5; border: 1px solid #a7f3d0; color: #047857; font-size: 11.5px; font-weight: 700;
+      mat-icon { font-size: 14px; width: 14px; height: 14px; }
     }
     .rx-addr-form {
       display: grid; gap: 7px; padding: 10px; border-radius: 11px; background: #fff; border: 1.5px solid #7dd3fc;
@@ -313,11 +362,19 @@ export class RastreoExtrasComponent {
   readonly togglingId = input<string | null>(null);
   readonly direccionEntrega = input<string | null>(null);
   readonly direccionCliente = input<string | null>(null);
+  readonly entregaLat = input<number | null>(null);
+  readonly entregaLng = input<number | null>(null);
+  readonly clienteLat = input<number | null>(null);
+  readonly clienteLng = input<number | null>(null);
 
   readonly toggleExtra = output<RastreoExtraToggleEvent>();
 
   readonly editingDirExtraId = signal<string | null>(null);
   readonly direccionDraft = signal<string>('');
+  readonly latDraft = signal<number | null>(null);
+  readonly lngDraft = signal<number | null>(null);
+  readonly precisionDraft = signal<number | null>(null);
+  readonly capturandoGps = signal<boolean>(false);
   readonly direccionError = signal<string | null>(null);
 
   readonly extrasSoloSucursal = computed<PedidoExtraAplicado[]>(() => {
@@ -338,6 +395,26 @@ export class RastreoExtrasComponent {
   readonly direccionMostrada = computed<string>(() =>
     (this.direccionEntrega() || this.direccionCliente() || '').trim()
   );
+
+  readonly tieneCoordsActuales = computed<boolean>(() => {
+    const lat = this.entregaLat() ?? this.clienteLat();
+    const lng = this.entregaLng() ?? this.clienteLng();
+    return coordenadasValidas(lat, lng);
+  });
+
+  readonly tieneDraftCoords = computed<boolean>(() =>
+    coordenadasValidas(this.latDraft(), this.lngDraft())
+  );
+
+  readonly urlMapsActual = computed<string | null>(() => {
+    const lat = this.entregaLat() ?? this.clienteLat();
+    const lng = this.entregaLng() ?? this.clienteLng();
+    return construirUrlGoogleMapsPin({
+      direccion: this.direccionMostrada(),
+      lat,
+      lng,
+    });
+  });
 
   readonly visible = computed<boolean>(
     () => this.extrasDisponibles().length > 0 || this.extrasSoloSucursal().length > 0
@@ -366,35 +443,69 @@ export class RastreoExtrasComponent {
   abrirEditorDireccion(extra: RastreoExtraDisponible): void {
     this.editingDirExtraId.set(extra.id);
     this.direccionDraft.set(this.direccionMostrada());
+    const latInit = this.entregaLat() ?? this.clienteLat() ?? null;
+    const lngInit = this.entregaLng() ?? this.clienteLng() ?? null;
+    this.latDraft.set(coordenadasValidas(latInit, lngInit) ? latInit : null);
+    this.lngDraft.set(coordenadasValidas(latInit, lngInit) ? lngInit : null);
+    this.precisionDraft.set(null);
     this.direccionError.set(null);
   }
 
   cancelarDireccion(): void {
     this.editingDirExtraId.set(null);
     this.direccionError.set(null);
+    this.precisionDraft.set(null);
   }
 
   onDireccionInput(event: Event): void {
     const target = event.target;
     if (!(target instanceof HTMLInputElement)) return;
     this.direccionDraft.set(target.value);
+    const parsed = parsearCoordenadasDesdeTexto(target.value);
+    if (parsed) {
+      this.latDraft.set(parsed.lat);
+      this.lngDraft.set(parsed.lng);
+      this.precisionDraft.set(null);
+    }
     if (this.direccionError()) {
       this.direccionError.set(null);
     }
   }
 
+  async capturarGpsCliente(): Promise<void> {
+    if (this.capturandoGps()) return;
+    this.direccionError.set(null);
+    this.capturandoGps.set(true);
+    try {
+      const coords = await obtenerUbicacionDispositivo();
+      this.latDraft.set(coords.lat);
+      this.lngDraft.set(coords.lng);
+      this.precisionDraft.set(coords.precisionMetros ?? null);
+    } catch (err: unknown) {
+      this.direccionError.set(
+        err instanceof Error ? err.message : 'No se pudo obtener tu ubicación GPS.'
+      );
+    } finally {
+      this.capturandoGps.set(false);
+    }
+  }
+
   confirmarConDireccion(extra: RastreoExtraDisponible): void {
     const dir = this.direccionDraft().trim();
-    if (!dir) {
-      this.direccionError.set('Ingresa tu calle, número y referencias para la entrega.');
+    const tieneGps = this.tieneDraftCoords();
+    if (!dir && !tieneGps) {
+      this.direccionError.set('Ingresa tu calle, referencias o comparte tu ubicación GPS para la entrega.');
       return;
     }
+    const lat = tieneGps ? this.latDraft() : null;
+    const lng = tieneGps ? this.lngDraft() : null;
     this.editingDirExtraId.set(null);
     this.direccionError.set(null);
     this.toggleExtra.emit({
       extraId: extra.id,
       habilitado: true,
-      direccionEntrega: dir,
+      direccionEntrega: dir || 'Ubicación GPS compartida',
+      ...(tieneGps ? { entregaLat: lat, entregaLng: lng } : {}),
     });
   }
 }

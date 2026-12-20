@@ -41,6 +41,10 @@ export interface PedidoRastreo {
   kilos_base?: number;
   direccion_entrega?: string | null;
   direccion_cliente?: string | null;
+  entrega_lat?: number | null;
+  entrega_lng?: number | null;
+  cliente_lat?: number | null;
+  cliente_lng?: number | null;
   extras_aplicados?: PedidoExtraAplicado[];
   extras_disponibles?: RastreoExtraDisponible[];
 }
@@ -202,7 +206,10 @@ export class RastreoComponent implements OnInit {
         folio,
         ev.extraId,
         ev.habilitado,
-        ev.direccionEntrega
+        ev.direccionEntrega,
+        ev.entregaLat !== undefined || ev.entregaLng !== undefined
+          ? { entrega_lat: ev.entregaLat, entrega_lng: ev.entregaLng }
+          : undefined
       );
       if (res?.detalle) {
         this.pedido.set(res.detalle);

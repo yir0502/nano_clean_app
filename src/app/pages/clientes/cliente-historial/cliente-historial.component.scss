@@ -37,10 +37,11 @@ button { cursor: pointer; transition: .16s; font-family: inherit; &:disabled { o
   &--ok { background: #ecfdf5; border-color: #a7f3d0; color: #047857; }
   &--muted { background: #f8fafc; color: #64748b; }
   &--addr { max-width: 100%; }
+  &--btn { cursor: pointer; font-family: inherit; }
 }
 
 .header-actions {
-  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; width: 100%;
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; width: 100%;
 }
 .hdr-btn {
   --iz: 15px; display: inline-flex; align-items: center; justify-content: center; gap: 5px;
@@ -50,6 +51,7 @@ button { cursor: pointer; transition: .16s; font-family: inherit; &:disabled { o
   &:hover:not(:disabled) { background: #f8fafc; border-color: #64748b; }
   &--primary { border: 0; background: var(--p); color: #fff; box-shadow: 0 2px 6px #196aff33; &:hover { filter: brightness(1.06); background: var(--p); } }
   &--wa { border-color: #86efac; background: #f0fdf4; color: #15803d; &:hover:not(:disabled) { background: #dcfce7; } }
+  &--map { border-color: #7dd3fc; background: #f0f9ff; color: #0369a1; &:hover:not(:disabled) { background: #e0f2fe; } }
 }
 
 /* KPIs 2x2 móvil, 4 cols desktop */

@@ -197,6 +197,10 @@
       [puedeEditar]="!!pedido()?.puede_editar_extras"
       [direccionEntrega]="pedido()?.direccion_entrega || null"
       [direccionCliente]="pedido()?.direccion_cliente || null"
+      [entregaLat]="pedido()?.entrega_lat ?? null"
+      [entregaLng]="pedido()?.entrega_lng ?? null"
+      [clienteLat]="pedido()?.cliente_lat ?? null"
+      [clienteLng]="pedido()?.cliente_lng ?? null"
       [togglingId]="togglingExtraId()"
       (toggleExtra)="toggleExtraCliente($event)">
     </app-rastreo-extras>

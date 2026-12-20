@@ -1,27 +1,44 @@
 import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
-import { MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
+import { MatDialog, MatDialogModule, MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
 import { MatIconModule } from '@angular/material/icon';
+import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { ApiClientService } from '../../../core/api-client.service';
 import { Categoria, MetodoPago } from '../../../core/models';
+import {
+  construirUrlGoogleMapsPin,
+  coordenadasValidas,
+  obtenerUbicacionDispositivo,
+  tieneUbicacion,
+} from '../../../core/ubicacion.helpers';
+import {
+  UbicacionMapaDialogComponent,
+  type UbicacionMapaDialogData,
+} from '../../../shared/components/ubicacion-mapa-dialog/ubicacion-mapa-dialog.component';
 
 export interface EntregaDialogData {
   nombreCliente: string;
   folio: string;
   saldoPendiente: number;
   montoTotal: number;
+  clienteId?: string | null;
+  direccionEntrega?: string | null;
+  clienteLat?: number | null;
+  clienteLng?: number | null;
+  esDomicilio?: boolean;
 }
 
 export interface EntregaDialogResponse {
-  accion: 'cobrar' | 'deuda';
+  accion: 'cobrar' | 'deuda' | 'entregar';
   metodoPago?: MetodoPago;
   categoriaIngresoId?: string | null;
+  ubicacionGps?: { lat: number; lng: number };
 }
 
 @Component({
   selector: 'app-entrega-dialog',
   standalone: true,
-  imports: [CommonModule, MatIconModule],
+  imports: [CommonModule, MatIconModule, MatProgressSpinnerModule, MatDialogModule],
   template: `
     <div class="creative-modal-wrapper">
       <div class="modal-bubbles-container" aria-hidden="true">
@@ -51,59 +68,129 @@ export interface EntregaDialogResponse {
             Pedido <strong class="folio-text">{{ data.folio }}</strong> de <strong>{{ data.nombreCliente }}</strong>.
           </p>
 
-          <div class="saldo-card" *ngIf="data.saldoPendiente > 0">
-            <span class="saldo-label">Saldo a liquidar</span>
-            <span class="saldo-value">&#36;{{ data.saldoPendiente.toFixed(2) }}</span>
-          </div>
+          <ng-container *ngIf="data.saldoPendiente > 0; else pagadoTpl">
+            <div class="saldo-card">
+              <span class="saldo-label">Saldo a liquidar</span>
+              <span class="saldo-value">&#36;{{ data.saldoPendiente.toFixed(2) }}</span>
+            </div>
 
-          <p class="question">Método de cobro en un toque:</p>
-          <div class="metodos-grid" role="group" aria-label="Método de cobro">
-            <button
-              type="button"
-              *ngFor="let m of metodos"
-              class="metodo-chip"
-              [class.active]="metodoSeleccionado() === m.id"
-              [attr.aria-pressed]="metodoSeleccionado() === m.id"
-              (click)="metodoSeleccionado.set(m.id)">
-              <mat-icon aria-hidden="true">{{ m.icon }}</mat-icon>
-              <span>{{ m.label }}</span>
-            </button>
-          </div>
-
-          <div class="categoria-inline-row" *ngIf="categoriasIngreso().length > 0">
-            <button
-              type="button"
-              class="categoria-pill-btn"
-              [attr.aria-expanded]="mostrarCategorias()"
-              (click)="mostrarCategorias.set(!mostrarCategorias())">
-              <mat-icon aria-hidden="true">sell</mat-icon>
-              <span>Categoría: <strong>{{ categoriaSeleccionadaNombre() }}</strong></span>
-              <span class="cambiar-link">{{ mostrarCategorias() ? 'Ocultar' : 'Cambiar' }}</span>
-            </button>
-
-            <div class="categoria-chips-panel" *ngIf="mostrarCategorias()">
+            <p class="question">Método de cobro en un toque:</p>
+            <div class="metodos-grid" role="group" aria-label="Método de cobro">
               <button
                 type="button"
-                *ngFor="let c of categoriasIngreso()"
-                class="categoria-chip"
-                [class.active]="categoriaSeleccionada() === c.id"
-                [attr.aria-pressed]="categoriaSeleccionada() === c.id"
-                (click)="seleccionarCategoria(c.id)">
-                {{ c.nombre }}
+                *ngFor="let m of metodos"
+                class="metodo-chip"
+                [class.active]="metodoSeleccionado() === m.id"
+                [attr.aria-pressed]="metodoSeleccionado() === m.id"
+                (click)="metodoSeleccionado.set(m.id)">
+                <mat-icon aria-hidden="true">{{ m.icon }}</mat-icon>
+                <span>{{ m.label }}</span>
               </button>
             </div>
+
+            <div class="categoria-inline-row" *ngIf="categoriasIngreso().length > 0">
+              <button
+                type="button"
+                class="categoria-pill-btn"
+                [attr.aria-expanded]="mostrarCategorias()"
+                (click)="mostrarCategorias.set(!mostrarCategorias())">
+                <mat-icon aria-hidden="true">sell</mat-icon>
+                <span>Categoría: <strong>{{ categoriaSeleccionadaNombre() }}</strong></span>
+                <span class="cambiar-link">{{ mostrarCategorias() ? 'Ocultar' : 'Cambiar' }}</span>
+              </button>
+
+              <div class="categoria-chips-panel" *ngIf="mostrarCategorias()">
+                <button
+                  type="button"
+                  *ngFor="let c of categoriasIngreso()"
+                  class="categoria-chip"
+                  [class.active]="categoriaSeleccionada() === c.id"
+                  [attr.aria-pressed]="categoriaSeleccionada() === c.id"
+                  (click)="seleccionarCategoria(c.id)">
+                  {{ c.nombre }}
+                </button>
+              </div>
+            </div>
+          </ng-container>
+
+          <ng-template #pagadoTpl>
+            <div class="paid-banner">
+              <mat-icon aria-hidden="true">verified</mat-icon>
+              <span>Pedido liquidado (&#36;0.00 pendiente)</span>
+            </div>
+          </ng-template>
+
+          <div class="gps-box" *ngIf="mostrarBloqueGps()">
+            <div class="gps-hd">
+              <mat-icon aria-hidden="true">location_on</mat-icon>
+              <span>Ubicación exacta del cliente (GPS)</span>
+            </div>
+            <p class="gps-dir" *ngIf="data.direccionEntrega">{{ data.direccionEntrega }}</p>
+
+            <div class="gps-captured" *ngIf="gpsCapturado() as gps; else gpsBtnTpl">
+              <span class="gps-captured-txt">
+                <mat-icon aria-hidden="true">gps_fixed</mat-icon>
+                <span>
+                  GPS capturado{{ gps.precisionMetros !== null && gps.precisionMetros !== undefined ? (' (±' + gps.precisionMetros + ' m)') : '' }} — se guardará al entregar
+                </span>
+              </span>
+              <div class="gps-mini-acts">
+                <button type="button" class="gps-link-btn" (click)="verEnMapa()">Ver mapa</button>
+                <button type="button" class="gps-link-btn gps-link-btn--rm" (click)="quitarGpsCapturado()">Quitar</button>
+              </div>
+            </div>
+
+            <ng-template #gpsBtnTpl>
+              <button
+                type="button"
+                class="gps-capture-btn"
+                [disabled]="capturandoGps()"
+                (click)="capturarGpsEntrega()">
+                <mat-spinner *ngIf="capturandoGps()" diameter="15"></mat-spinner>
+                <mat-icon *ngIf="!capturandoGps()" aria-hidden="true">my_location</mat-icon>
+                <span>
+                  {{
+                    capturandoGps()
+                      ? 'Obteniendo ubicación GPS...'
+                      : tieneGpsPrevio()
+                        ? 'Actualizar ubicación GPS'
+                        : 'Usar ubicación de este dispositivo'
+                  }}
+                </span>
+              </button>
+            </ng-template>
+
+            <span class="gps-err" *ngIf="gpsError()" role="alert">{{ gpsError() }}</span>
+
+            <a
+              *ngIf="urlMapsPrevio() as mapsUrl"
+              class="gps-maps-link"
+              [href]="mapsUrl"
+              target="_blank"
+              rel="noopener noreferrer">
+              <mat-icon aria-hidden="true">open_in_new</mat-icon>
+              <span>Abrir en Google Maps</span>
+            </a>
           </div>
         </div>
 
         <div class="dialog-actions">
-          <button type="button" class="btn-registrar" (click)="cobrarYEntregar()">
-            <mat-icon aria-hidden="true">payments</mat-icon>
-            <span>Cobrar &#36;{{ data.saldoPendiente.toFixed(2) }} y entregar</span>
-          </button>
-          <button type="button" class="btn-deuda" (click)="dejarEnDeudas()">
-            <mat-icon aria-hidden="true">schedule</mat-icon>
-            <span>Entregar y dejar en deudas</span>
-          </button>
+          <ng-container *ngIf="data.saldoPendiente > 0; else confirmarSoloTpl">
+            <button type="button" class="btn-registrar" (click)="cobrarYEntregar()">
+              <mat-icon aria-hidden="true">payments</mat-icon>
+              <span>Cobrar &#36;{{ data.saldoPendiente.toFixed(2) }} y entregar</span>
+            </button>
+            <button type="button" class="btn-deuda" (click)="dejarEnDeudas()">
+              <mat-icon aria-hidden="true">schedule</mat-icon>
+              <span>Entregar y dejar en deudas</span>
+            </button>
+          </ng-container>
+          <ng-template #confirmarSoloTpl>
+            <button type="button" class="btn-registrar" (click)="soloEntregar()">
+              <mat-icon aria-hidden="true">check_circle</mat-icon>
+              <span>Confirmar entrega</span>
+            </button>
+          </ng-template>
         </div>
       </div>
     </div>
@@ -416,17 +503,84 @@ export interface EntregaDialogResponse {
       background: #fef3c7;
       border-color: #d97706;
     }
+
+    .paid-banner {
+      display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-radius: 11px;
+      background: #ecfdf5; border: 1px solid #a7f3d0; color: #047857; font-size: 0.88rem; font-weight: 700;
+      margin-bottom: 12px;
+      mat-icon { font-size: 19px; width: 19px; height: 19px; flex-shrink: 0; }
+    }
+
+    .gps-box {
+      margin-top: 12px; padding: 11px 12px; border-radius: 12px;
+      background: #f0f9ff; border: 1px solid #bae6fd; display: grid; gap: 7px;
+    }
+
+    .gps-hd {
+      display: flex; align-items: center; gap: 6px; font-size: 0.8rem; font-weight: 800; color: #0c4a6e;
+      mat-icon { font-size: 16px; width: 16px; height: 16px; color: #0284c7; }
+    }
+
+    .gps-dir { margin: 0; font-size: 12px; color: #334155; font-weight: 600; line-height: 1.35; }
+
+    .gps-capture-btn {
+      width: 100%; min-height: 40px; padding: 0 12px; border-radius: 10px;
+      border: 1px solid #7dd3fc; background: #ffffff; color: #0369a1;
+      font-family: inherit; font-size: 12.5px; font-weight: 700;
+      display: inline-flex; align-items: center; justify-content: center; gap: 7px; cursor: pointer;
+      mat-icon { font-size: 17px; width: 17px; height: 17px; }
+      &:disabled { opacity: .65; cursor: not-allowed; }
+    }
+
+    .gps-captured {
+      padding: 8px 10px; border-radius: 10px; background: #ecfdf5; border: 1px solid #86efac;
+      display: grid; gap: 5px;
+    }
+
+    .gps-captured-txt {
+      display: flex; align-items: flex-start; gap: 6px; font-size: 12px; font-weight: 700; color: #047857;
+      mat-icon { font-size: 16px; width: 16px; height: 16px; flex-shrink: 0; margin-top: 1px; }
+    }
+
+    .gps-mini-acts { display: flex; gap: 12px; }
+    .gps-link-btn {
+      border: 0; background: none; padding: 0; color: #0284c7; font-size: 12px; font-weight: 700; cursor: pointer;
+      &--rm { color: #dc2626; }
+    }
+
+    .gps-err { font-size: 11.5px; font-weight: 600; color: #b91c1c; }
+
+    .gps-maps-link {
+      display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 700;
+      color: #0284c7; text-decoration: none; justify-self: start;
+      mat-icon { font-size: 14px; width: 14px; height: 14px; }
+    }
   `],
 })
 export class EntregaDialogComponent implements OnInit {
   data = inject<EntregaDialogData>(MAT_DIALOG_DATA);
   private dialogRef = inject(MatDialogRef<EntregaDialogComponent, EntregaDialogResponse>);
+  private dialog = inject(MatDialog);
   private api = inject(ApiClientService);
 
   metodoSeleccionado = signal<MetodoPago>('efectivo');
   categoriasIngreso = signal<Categoria[]>([]);
   categoriaSeleccionada = signal<string | null>(null);
   mostrarCategorias = signal<boolean>(false);
+  capturandoGps = signal<boolean>(false);
+  gpsCapturado = signal<{ lat: number; lng: number; precisionMetros?: number | null } | null>(null);
+  gpsError = signal<string | null>(null);
+
+  readonly mostrarBloqueGps = computed(() => Boolean(this.data.clienteId || this.data.esDomicilio));
+  readonly tieneGpsPrevio = computed(() => coordenadasValidas(this.data.clienteLat, this.data.clienteLng));
+  readonly urlMapsPrevio = computed(() => {
+    const gps = this.gpsCapturado();
+    const lat = gps?.lat ?? this.data.clienteLat ?? null;
+    const lng = gps?.lng ?? this.data.clienteLng ?? null;
+    if (!tieneUbicacion({ direccion: this.data.direccionEntrega, lat, lng })) return null;
+    return construirUrlGoogleMapsPin({ direccion: this.data.direccionEntrega, lat, lng });
+  });
+
   categoriaSeleccionadaNombre = computed(
     () => this.categoriasIngreso().find((c) => c.id === this.categoriaSeleccionada())?.nombre || 'Automática'
   );
@@ -439,7 +593,9 @@ export class EntregaDialogComponent implements OnInit {
   ];
 
   ngOnInit(): void {
-    void this.cargarCategorias();
+    if (this.data.saldoPendiente > 0) {
+      void this.cargarCategorias();
+    }
   }
 
   private async cargarCategorias(): Promise<void> {
@@ -461,17 +617,70 @@ export class EntregaDialogComponent implements OnInit {
     this.mostrarCategorias.set(false);
   }
 
+  async capturarGpsEntrega(): Promise<void> {
+    if (this.capturandoGps()) return;
+    this.gpsError.set(null);
+    this.capturandoGps.set(true);
+    try {
+      const coords = await obtenerUbicacionDispositivo();
+      this.gpsCapturado.set({
+        lat: coords.lat,
+        lng: coords.lng,
+        precisionMetros: coords.precisionMetros,
+      });
+    } catch (err: unknown) {
+      this.gpsError.set(err instanceof Error ? err.message : 'No se pudo obtener la ubicación GPS.');
+    } finally {
+      this.capturandoGps.set(false);
+    }
+  }
+
+  quitarGpsCapturado(): void {
+    this.gpsCapturado.set(null);
+    this.gpsError.set(null);
+  }
+
+  verEnMapa(): void {
+    const gps = this.gpsCapturado();
+    if (!gps) return;
+    this.dialog.open<UbicacionMapaDialogComponent, UbicacionMapaDialogData>(UbicacionMapaDialogComponent, {
+      width: '440px',
+      maxWidth: '96vw',
+      data: {
+        titulo: this.data.nombreCliente,
+        subtitulo: this.data.folio,
+        direccion: this.data.direccionEntrega,
+        lat: gps.lat,
+        lng: gps.lng,
+      },
+    });
+  }
+
+  private buildGpsPayload(): { ubicacionGps?: { lat: number; lng: number } } {
+    const gps = this.gpsCapturado();
+    return gps ? { ubicacionGps: { lat: gps.lat, lng: gps.lng } } : {};
+  }
+
   cobrarYEntregar(): void {
     this.dialogRef.close({
       accion: 'cobrar',
       metodoPago: this.metodoSeleccionado(),
       categoriaIngresoId: this.categoriaSeleccionada() || undefined,
+      ...this.buildGpsPayload(),
     });
   }
 
   dejarEnDeudas(): void {
     this.dialogRef.close({
       accion: 'deuda',
+      ...this.buildGpsPayload(),
+    });
+  }
+
+  soloEntregar(): void {
+    this.dialogRef.close({
+      accion: 'entregar',
+      ...this.buildGpsPayload(),
     });
   }
 

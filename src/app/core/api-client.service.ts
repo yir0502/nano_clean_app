@@ -564,7 +564,8 @@ export class ApiClientService {
     folio: string,
     extraId: string,
     habilitado: boolean,
-    direccionEntrega?: string | null
+    direccionEntrega?: string | null,
+    ubicacion?: { entrega_lat?: number | null; entrega_lng?: number | null }
   ): Promise<{ ok: boolean; mensaje: string; detalle: T }> {
     const cleanOrg = (orgId || '').trim();
     const cleanFolio = (folio || '').trim();
@@ -576,6 +577,8 @@ export class ApiClientService {
         extra_id: extraId,
         habilitado,
         ...(direccionEntrega !== undefined ? { direccion_entrega: direccionEntrega } : {}),
+        ...(ubicacion && ubicacion.entrega_lat !== undefined ? { entrega_lat: ubicacion.entrega_lat } : {}),
+        ...(ubicacion && ubicacion.entrega_lng !== undefined ? { entrega_lng: ubicacion.entrega_lng } : {}),
       }),
     }).then(async (r) => {
       const data = (await r.json()) as {

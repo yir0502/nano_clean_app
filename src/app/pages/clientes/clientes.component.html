@@ -237,6 +237,15 @@
           <button
             type="button"
             class="icon-btn"
+            [class.icon-btn--gps]="hasCoords(c)"
+            (click)="abrirMapaCliente(c, $event)"
+            [matTooltip]="hasCoords(c) ? 'Ver ubicación en mapa' : 'Ver o guardar ubicación GPS'"
+            aria-label="Ubicación del cliente">
+            <mat-icon aria-hidden="true">{{ hasCoords(c) ? 'location_on' : 'add_location_alt' }}</mat-icon>
+          </button>
+          <button
+            type="button"
+            class="icon-btn"
             (click)="openClienteDialog(c, $event)"
             matTooltip="Editar cliente"
             aria-label="Editar cliente">
@@ -267,6 +276,14 @@
           <span class="sub-item">
             <mat-icon aria-hidden="true">schedule</mat-icon>
             {{ getRelativeVisit(c.ultima_visita) }}
+          </span>
+        </div>
+
+        <div class="client-sub" *ngIf="c.direccion || hasCoords(c)">
+          <span class="sub-item sub-item--addr">
+            <mat-icon aria-hidden="true">{{ hasCoords(c) ? 'gps_fixed' : 'location_on' }}</mat-icon>
+            <span>{{ c.direccion || 'Ubicación GPS registrada' }}</span>
+            <em class="gps-tag" *ngIf="hasCoords(c)">GPS</em>
           </span>
         </div>
 
